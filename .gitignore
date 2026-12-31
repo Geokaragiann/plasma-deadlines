@@ -3,4 +3,6 @@
 *.desktop
 *.tar.gz
 *.zip
+*.plasmoid
+dist/
 __pycache__/

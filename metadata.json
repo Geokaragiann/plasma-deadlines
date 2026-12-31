@@ -7,7 +7,14 @@
     "Icon": "view-calendar",
     "Category": "Date and Time",
     "Version": "1.2.0",
-    "License": "MIT"
+    "License": "MIT",
+    "Authors": [
+      {
+        "Name": "George Karagiannidis"
+      }
+    ],
+    "Website": "https://github.com/Geokaragiann/plasma-deadlines",
+    "BugReportUrl": "https://github.com/Geokaragiann/plasma-deadlines/issues"
   },
   "X-Plasma-API-Minimum-Version": "6.0"
 }
