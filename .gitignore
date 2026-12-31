@@ -1,0 +1,6 @@
+# Local user data and packaging artifacts
+*.ini
+*.desktop
+*.tar.gz
+*.zip
+__pycache__/

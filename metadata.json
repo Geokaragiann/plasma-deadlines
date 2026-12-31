@@ -1,0 +1,13 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.yorikas.deadlines",
+    "Name": "Deadlines",
+    "Description": "Countdowns and reminders for exams, projects and other events",
+    "Icon": "view-calendar",
+    "Category": "Date and Time",
+    "Version": "1.2.0",
+    "License": "MIT"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}
