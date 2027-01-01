@@ -5,7 +5,17 @@ cd "$(dirname "$0")/.."
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 export GITHUB_REPOSITORY=test/deadlines GITHUB_REF=refs/heads/main GITHUB_RUN_ID=123
-export GITHUB_SHA="$(git rev-parse HEAD)"
+# Assign before exporting: export VAR="$(command)" masks command failures.
+# Always use the actual checked-out commit, even outside GitHub Actions.
+if ! test_sha="$(git rev-parse --verify HEAD)"; then
+    echo "Cannot resolve the checked-out commit for the release test." >&2
+    exit 1
+fi
+if [[ ! "$test_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Invalid checked-out commit SHA: $test_sha" >&2
+    exit 1
+fi
+export GITHUB_SHA="$test_sha"
 export TEST_VERSION="$(python3 -c 'import json; print(json.load(open("metadata.json"))["KPlugin"]["Version"])')"
 export RELEASE_TEST_LOG="$scratch/published"
 export REAL_GIT="$(command -v git)"

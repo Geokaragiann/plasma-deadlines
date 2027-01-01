@@ -43,6 +43,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Checkout's temporary HOME does not carry its safe.directory entry
+      # into subsequent steps inside the Debian container.
+      - name: Trust the checked-out CI workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Test shared logic and Qt storage on Linux
         env:
           TZ: Europe/Athens
