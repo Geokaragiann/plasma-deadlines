@@ -6,3 +6,7 @@
 *.plasmoid
 dist/
 __pycache__/
+
+# Local desktop build
+/build-windows/
+/windows/build/

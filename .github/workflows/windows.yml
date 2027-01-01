@@ -1,0 +1,158 @@
+name: Build Deadlines for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'contents/ui/**'
+      - 'metadata.json'
+      - 'tests/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'contents/ui/**'
+      - 'metadata.json'
+      - 'tests/**'
+      - '.github/workflows/windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      QT_VERSION: '6.8.3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Test shared event logic
+        shell: pwsh
+        run: |
+          $env:TZ = 'Europe/Athens'
+          node tests/logic.test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/regression.test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install Qt and the matching MinGW compiler
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install 'aqtinstall==3.3.0'
+          $qt = Join-Path $env:RUNNER_TEMP 'qt'
+          python -m aqt install-qt windows desktop $env:QT_VERSION win64_mingw -O $qt
+          python -m aqt install-tool windows desktop tools_mingw1310 qt.tools.win64_mingw1310 -O $qt
+          $qtRoot = Join-Path $qt "$env:QT_VERSION\mingw_64"
+          $mingw = Join-Path $qt 'Tools\mingw1310_64\bin'
+          if (!(Test-Path "$qtRoot\bin\windeployqt.exe") -or !(Test-Path "$mingw\g++.exe")) {
+            throw 'Qt or MinGW was not installed at the expected location.'
+          }
+          "QT_ROOT=$qtRoot" >> $env:GITHUB_ENV
+          "MINGW_BIN=$mingw" >> $env:GITHUB_ENV
+          "$qtRoot\bin" >> $env:GITHUB_PATH
+          $mingw >> $env:GITHUB_PATH
+
+      - name: Compile
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S windows -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT" "-DCMAKE_CXX_COMPILER=$env:MINGW_BIN\g++.exe" "-DCMAKE_RC_COMPILER=$env:MINGW_BIN\windres.exe"
+          cmake --build build-windows --parallel
+
+      - name: Bundle executable and runtime dependencies
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = Join-Path $PWD 'dist\Deadlines'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item build-windows/Deadlines.exe $stage
+          & "$env:QT_ROOT\bin\windeployqt.exe" --release --qmldir build-windows/qml --no-translations --compiler-runtime "$stage\Deadlines.exe"
+          # The offscreen plugin is used for the packaged app's automated smoke test.
+          Copy-Item "$env:QT_ROOT\plugins\platforms\qoffscreen.dll" "$stage\platforms" -Force
+          foreach ($dll in @('libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll')) {
+            Copy-Item "$env:MINGW_BIN\$dll" $stage -Force
+          }
+          @'
+          [Paths]
+          Prefix=.
+          Plugins=.
+          QmlImports=qml
+          '@ | Set-Content "$stage\qt.conf" -Encoding ASCII
+          Copy-Item LICENSE,README.md $stage
+          Copy-Item windows/README.md "$stage\WINDOWS-README.md"
+          Copy-Item windows/licenses "$stage\licenses" -Recurse
+          foreach ($directory in @('LICENSES', 'sbom')) {
+            if (Test-Path "$env:QT_ROOT\$directory") {
+              Copy-Item "$env:QT_ROOT\$directory" "$stage\licenses\qt-$directory" -Recurse
+            }
+          }
+          if (!(Test-Path "$stage\platforms\qwindows.dll") -or !(Test-Path "$stage\qml\QtQuick\Controls")) {
+            throw 'The packaged Qt GUI or QML runtime is incomplete.'
+          }
+
+      - name: Smoke test the packaged Windows app
+        shell: pwsh
+        run: |
+          # Verify the exe can run using only its packaged DLLs and modules.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:QT_QUICK_BACKEND = 'software'
+          $env:QT_FORCE_STDERR_LOGGING = '1'
+          $process = Start-Process -FilePath "$PWD\dist\Deadlines\Deadlines.exe" -ArgumentList '--self-test' -Wait -PassThru -RedirectStandardOutput smoke-out.log -RedirectStandardError smoke-err.log
+          Get-Content smoke-out.log,smoke-err.log
+          if ($process.ExitCode -ne 0) { throw "Packaged app smoke test failed: $($process.ExitCode)" }
+
+      - name: Create installer and portable archive
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = (Get-Content metadata.json -Raw | ConvertFrom-Json).KPlugin.Version
+          $dist = Join-Path $PWD 'dist'
+          $stage = Join-Path $dist 'Deadlines'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw 'Inno Setup 6 is missing from the runner.' }
+          & $iscc "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=$dist" "windows\setup.iss"
+          Compress-Archive -Path "$stage\*" -DestinationPath "$dist\Deadlines-$version-Windows-x64-Portable.zip"
+          Get-ChildItem "$dist" -File | Where-Object { $_.Extension -in '.exe','.zip' } | ForEach-Object {
+            "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)"
+          } | Set-Content "$dist\SHA256SUMS.txt" -Encoding ASCII
+
+      - name: Verify the installer
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem dist/*-Setup.exe | Select-Object -First 1
+          if (!$installer) { throw 'Installer is missing.' }
+          $target = Join-Path $env:RUNNER_TEMP 'Deadlines-installer-test'
+          $install = Start-Process $installer.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"") -Wait -PassThru
+          if ($install.ExitCode -ne 0 -or !(Test-Path "$target\Deadlines.exe")) {
+            throw "Installer verification failed: $($install.ExitCode)"
+          }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:QT_QUICK_BACKEND = 'software'
+          $env:QT_FORCE_STDERR_LOGGING = '1'
+          $test = Start-Process "$target\Deadlines.exe" -ArgumentList '--self-test' -Wait -PassThru -RedirectStandardOutput installed-out.log -RedirectStandardError installed-err.log
+          Get-Content installed-out.log,installed-err.log
+          if ($test.ExitCode -ne 0) { throw "Installed app smoke test failed: $($test.ExitCode)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deadlines-Windows-x64
+          path: |
+            dist/*-Setup.exe
+            dist/*-Portable.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

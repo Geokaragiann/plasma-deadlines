@@ -1,0 +1,24 @@
+Deadlines is distributed under the MIT license (see LICENSE).
+
+Qt 6.8.3
+--------
+The Windows build dynamically links to the open-source Qt libraries. Qt is
+provided under the GNU Lesser General Public License, version 3, for the
+modules used by Deadlines. See LGPL-3.0.txt and GPL-3.0.txt. The Qt DLLs are
+separate files and may be replaced with compatible modified versions.
+The application's own source is available at:
+https://github.com/Geokaragiann/plasma-deadlines
+
+The Qt 6.8.3 source archive and component license information are available at:
+https://download.qt.io/archive/qt/6.8/6.8.3/single/
+https://doc.qt.io/qt-6.8/licensing.html
+https://doc.qt.io/qt-6.8/licenses-used-in-qt.html
+
+The compiler runtime comes from Qt's MinGW-w64 13.1.0 toolchain. GCC's runtime
+libraries are distributed under the GPL with the GCC Runtime Library Exception.
+https://www.gnu.org/licenses/gcc-exception-3.1.html
+https://gcc.gnu.org/releases.html
+https://www.mingw-w64.org/
+
+Where available, the build also includes the Qt distribution's license notices
+and software bill of materials to identify bundled third-party components.
