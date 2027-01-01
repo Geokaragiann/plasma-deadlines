@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.kde.plasma.plasmoid 2.0
 import org.kde.plasma.core as PlasmaCore
 import org.kde.notification
+import "Logic.js" as Logic
 
 PlasmoidItem {
     id: root
@@ -23,19 +24,26 @@ PlasmoidItem {
 
     function startStore() {
         disk.sync()
-        try {
-            var colors = JSON.parse(disk.value("tagColorsJson", "{}"))
-            if (colors && typeof colors === "object" && !Array.isArray(colors))
-                eventStore.tagColors = Object.assign({}, eventStore.tagColors, colors)
-        } catch (error) {}
+        var colors = {}
+        try { colors = JSON.parse(disk.value("tagColorsJson", "{}")) } catch (error) {}
         var saved = disk.value("eventsJson", "")
         var legacy = Plasmoid.configuration.eventsJson
+        var rawCatalog = disk.value("tagsJson", "")
+        if (disk.value("pre15EventsJson", "") === "") {
+            disk.setValue("pre15EventsJson", saved === "" ? legacy : saved)
+            disk.setValue("pre15TagColorsJson", disk.value("tagColorsJson", "{}"))
+            disk.sync()
+        }
         if (saved === "") {
             eventStore.load(legacy)
             if (eventStore.ready)
                 eventStore.persist(JSON.stringify(eventStore.events))
         } else {
             eventStore.load(saved)
+        }
+        if (eventStore.ready && eventStore.loadCatalog(rawCatalog, colors)) {
+            if (rawCatalog === "") eventStore.saveCatalog(eventStore.catalog)
+            eventStore.refreshVisible(true)
         }
     }
 
@@ -45,8 +53,28 @@ PlasmoidItem {
             disk.sync()
             return disk.value("eventsJson", "")
         }
-        onPersistTagColors: serialized => {
-            disk.setValue("tagColorsJson", serialized)
+        readCatalog: function() {
+            disk.sync()
+            return disk.value("tagsJson", "")
+        }
+        readBackup: function(beforeUpgrade) {
+            disk.sync()
+            var raw = disk.value(beforeUpgrade ? "pre15EventsJson" : "backupEventsJson", "")
+            if (!raw) return ""
+            var events = JSON.parse(raw)
+            var tags = beforeUpgrade ?
+                Logic.decodeCatalog("", events, JSON.parse(disk.value("pre15TagColorsJson", "{}"))) :
+                JSON.parse(disk.value("backupTagsJson", "[]"))
+            return JSON.stringify({events: events, tags: tags}, null, 2)
+        }
+        onBackupRequested: {
+            disk.sync()
+            disk.setValue("backupEventsJson", disk.value("eventsJson", "[]"))
+            disk.setValue("backupTagsJson", disk.value("tagsJson", "[]"))
+            disk.sync()
+        }
+        onPersistCatalog: serialized => {
+            disk.setValue("tagsJson", serialized)
             disk.sync()
         }
         onPersist: serialized => {

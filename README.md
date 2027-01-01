@@ -4,7 +4,7 @@ A KDE Plasma 6 widget for tracking countdowns and reminders for exams, projects,
 
 ## Tags
 
-Enter tags separated by commas in the event editor. Click an existing tag to toggle it. Use the dropdown above the list to filter deadlines. Tags disappear when no events use them. Filters never mute reminders.
+Enter tags separated by commas in the event editor. Click an existing tag to toggle it. Use the dropdown above the list to filter deadlines. Tags are saved independently of events. Open **Tags** to create, colour or delete tags, including the initial defaults. Deleting a tag removes its assignments and preserves the events. Filters never mute reminders.
 
 ## Features
 
@@ -12,7 +12,7 @@ Enter tags separated by commas in the event editor. Click an existing tag to tog
 - Native KDE notifications for reminders at configurable offsets
 - Add, edit, complete, and delete events from the widget
 - Past and upcoming event views
-- Optional per-event colors
+- Configurable shared tag colours
 - Adjustable text size
 - Local storage in `~/.local/share/org.yorikas.deadlines/events.ini`
 - No external services, scripts, or network access required
@@ -62,6 +62,7 @@ contents/
     Dashboard.qml
     DeadlineStore.qml
     EventEditor.qml
+    TagManager.qml
     Logic.js
 ```
 
@@ -71,6 +72,12 @@ MIT
 
 ### Search, links, colours and repeating events
 
-Search event titles and tags using the search field. Add an optional http or https link in the event editor and use Open link to open it. Tags have shared colours. Select a tag in the editor and select a colour to change it for every event with that tag. University, Internships, Exams and Projects are available by default. Singular Internship and Exam tags are displayed as Internships and Exams.
+Search titles and tags using the search field. Saving an event clears the search so the saved item can be found. Add an optional http or https link in the event editor and use **Open link** to open it. Manage shared tag colours in **Tags**. Existing custom tags and colours are migrated on upgrade.
 
-Events can repeat daily, weekly, monthly or yearly. After the deadline and a five-minute grace period, a repeating event advances to its next future occurrence. Reminders already past when advancing are skipped. Monthly dates that do not exist use the final day of the month, then return to the original day when possible. Completing a repeating event stops its repetition until it is reopened.
+Events can repeat daily, weekly, monthly or yearly, with an optional inclusive end date. Repeating events advance as soon as the deadline arrives. Reminders track each occurrence, including lead times that overlap earlier occurrences. On waking or restarting, the widget catches up with the most recent crossed threshold for each reminder offset, discarding expired alerts except deadline alerts up to five minutes late. Notifications require Plasma to be running. Repetition uses the original local wall-clock time, with a temporary adjustment for nonexistent times during daylight-saving changes. Monthly and yearly dates use the last valid day when necessary and return to the original day when possible.
+
+Choose **Complete this occurrence** to advance one occurrence or **Stop series** to complete the repeating event. If the event has changed in another widget instance, reopen it before editing or deleting.
+
+### Backups
+
+**Tags → Export / import** lets you copy all events and tags as JSON and paste a backup to import missing events. Imports keep existing event IDs and tag colours. The same panel can show the previous automatic backup or the backup created before upgrading to 1.5.0. Automatic backups are held in the local settings file. Copy exported JSON to a separate file for an independent backup.

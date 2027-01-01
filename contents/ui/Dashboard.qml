@@ -12,6 +12,7 @@ Rectangle {
     property bool sizing: false
     signal sizeRequested(int pixels)
     readonly property alias eventEditor: editor
+    readonly property alias tagManager: manager
     color: "#17191c"
     border.color: "#383c42"
     border.width: 1
@@ -166,11 +167,27 @@ Rectangle {
             }
         }
 
-        Fusion.TextField {
+        RowLayout {
             Layout.fillWidth: true
-            placeholderText: "Search events"
-            Accessible.name: "Search events"
-            onTextChanged: dashboard.store.searchText = text
+            spacing: 4
+            Fusion.TextField {
+                id: search
+                objectName: "searchField"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                placeholderText: "Search events"
+                Accessible.name: "Search events"
+                text: dashboard.store.searchText
+                onTextEdited: dashboard.store.searchText = text
+            }
+            HeaderButton {
+                text: "Tags"
+                objectName: "manageTagsButton"
+                enabled: dashboard.store.ready
+                onClicked: manager.openManager()
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Manage tags and backups"
+            }
         }
 
         Rectangle {
@@ -215,7 +232,7 @@ Rectangle {
                     required property var modelData
                     width: Math.max(0, ListView.view.width - (scrollBar.visible ? 10 : 0))
                     readonly property bool stacked: width < dashboard.textSize * 16
-                    height: Math.round(22 + 2.5 * dashboard.textSize) + (modelData.tags.length ? dashboard.textSize + 6 : 0) + (stacked ? dashboard.textSize + 8 : 0) + (modelData.link ? 30 : 0)
+                    height: Math.max(42, contentItem.implicitHeight + topPadding + bottomPadding + 8)
                     hoverEnabled: true
                     focusPolicy: Qt.StrongFocus
                     leftPadding: 5
@@ -258,18 +275,23 @@ Rectangle {
                                 Layout.fillWidth: true
                                 color: "#a5aab2"
                                 font.pixelSize: 11
-                                text: Qt.formatDateTime(new Date(eventRow.modelData.due), "dd MMM yyyy · HH:mm")
+                                text: Qt.formatDateTime(new Date(eventRow.modelData.due), "dd MMM yyyy · HH:mm") + (eventRow.modelData.repeat ? " · ↻ " + eventRow.modelData.repeat : "")
                                 elide: Text.ElideRight
                             }
-                            Row {
+                            Flow {
+                                id: tagFlow
                                 Layout.fillWidth: true
-                                spacing: 8
-                                clip: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredHeight: implicitHeight
+                                visible: eventRow.modelData.tags.length > 0
+                                spacing: 5
                                 Repeater {
                                     model: eventRow.modelData.tags
                                     delegate: Text {
                                         required property string modelData
                                         text: modelData
+                                        width: Math.min(implicitWidth, tagFlow.width)
+                                        wrapMode: Text.Wrap
                                         color: dashboard.store.colorForTag(modelData)
                                         textFormat: Text.PlainText
                                         font.pixelSize: dashboard.textSize - 3
@@ -319,6 +341,13 @@ Rectangle {
                 }
             }
         }
+    }
+
+    TagManager {
+        id: manager
+        objectName: "tagManager"
+        store: dashboard.store
+        transientParent: dashboard.Window.window
     }
 
     EventEditor {

@@ -89,8 +89,8 @@ function tagsFrom(text, known) {
     var choices = (known || []).map(function(t) { return t.toLowerCase() })
     text.split(",").forEach(function(part) {
         var name = part.replace(/[<>]/g, "").trim().replace(/\s+/g, " ")
-        if (/^internship$/i.test(name)) name = "Internships"
-        if (/^exam$/i.test(name)) name = "Exams"
+        if (/^internships?$/i.test(name)) name = "Internships"
+        if (/^exams?$/i.test(name)) name = "Exams"
         var key = name.toLowerCase()
         if (!key || keys.indexOf(key) >= 0)
             return
@@ -101,9 +101,60 @@ function tagsFrom(text, known) {
     return names
 }
 
+var defaultTags = ["University", "Internships", "Exams", "Projects"]
+var palette = ["#9dc5ff", "#9bd5ae", "#ff8e8e", "#cfb0fc", "#edc584", "#82d9d4", "#f0a8cf", "#a9b5ed", "#b9d985", "#ffc29a", "#e4e6ea"]
+
 function tagList(events) {
-    return tagsFrom("University,Internships,Exams,Projects," + events.map(function(e) { return (e.tags || []).join(",") }).join(","))
+    return tagsFrom(events.map(function(e) { return (e.tags || []).join(",") }).join(","))
         .sort(function(a,b) { return a.localeCompare(b) })
+}
+
+function tagIndex(catalog, name) {
+    return catalog.findIndex(function(t) { return t.name.toLowerCase() === name.toLowerCase() })
+}
+
+function ensureTags(catalog, names) {
+    var next = catalog.slice()
+    tagsFrom(names.join(",")).forEach(function(name) {
+        if (tagIndex(next, name) >= 0) return
+        var used = next.map(function(t) { return t.color })
+        var color = palette.find(function(c) { return used.indexOf(c) < 0 }) || palette[next.length % palette.length]
+        next.push({name: name, color: color})
+    })
+    return next
+}
+
+function decodeCatalog(raw, events, legacy) {
+    var result = []
+    if (raw === "") {
+        result = ensureTags([], defaultTags)
+        if (legacy && typeof legacy === "object")
+            Object.keys(legacy).forEach(function(name) {
+                if (/^#[0-9a-f]{6}$/i.test(legacy[name])) {
+                    result = ensureTags(result, [name])
+                    var i = tagIndex(result, tagsFrom(name)[0] || "")
+                    if (i >= 0) result[i] = {name: result[i].name, color: legacy[name]}
+                }
+            })
+    } else {
+        var items = JSON.parse(raw)
+        if (!Array.isArray(items)) throw new Error("Invalid tags")
+        items.forEach(function(t) {
+            if (!t || typeof t.name !== "string" || !/^#[0-9a-f]{6}$/i.test(t.color))
+                throw new Error("Invalid tag")
+            var name = tagsFrom(t.name)[0]
+            if (!name || tagIndex(result, name) >= 0) return
+            result.push({name: name, color: t.color})
+        })
+    }
+    return ensureTags(result, tagList(events))
+}
+
+// Ignore reminder bookkeeping when detecting concurrent edits.
+function editFingerprint(e) {
+    if (!e) return ""
+    return JSON.stringify([e.id, e.title, e.due, e.tags, e.link || "", e.repeat || "",
+        e.repeatUntil || "", e.repeatDay, e.repeatTime, e.completed, e.reminders])
 }
 
 function visibleEvents(events, now, showPast, tag, query) {
@@ -135,7 +186,11 @@ function decode(serialized) {
             throw new Error("Invalid event data.")
         ids.push(e.id)
         return {
-            id: e.id, title: e.title, due: e.due, repeat: ["daily", "weekly", "monthly", "yearly"].indexOf(e.repeat) >= 0 ? e.repeat : "", repeatDay: e.repeatDay || new Date(e.due).getDate(), link: typeof e.link === "string" ? e.link : "",
+            id: e.id, title: e.title, due: e.due, repeat: ["daily", "weekly", "monthly", "yearly"].indexOf(e.repeat) >= 0 ? e.repeat : "", repeatDay: Number.isInteger(e.repeatDay) && e.repeatDay >= 1 && e.repeatDay <= 31 ? e.repeatDay : new Date(e.due).getDate(),
+            repeatTime: typeof e.repeatTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(e.repeatTime) ? e.repeatTime : timeText(e.due),
+            repeatUntil: typeof e.repeatUntil === "string" && isFinite(parseDue(e.repeatUntil, "12:00")) ? e.repeatUntil : "",
+            repeatSent: reminderCursors(e.repeatSent, e.reminders),
+            link: typeof e.link === "string" ? e.link : "",
             tags: Array.isArray(e.tags) ? tagsFrom(e.tags.join(",")) : [],
             color: typeof e.color === "string" && /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : "",
             completed: !!e.completed,
@@ -160,12 +215,16 @@ function prepareEvent(draft, previous, now) {
         return alreadySent || (reopening && threshold < now) ||
                (!existingReminder && threshold < Math.floor(now / minute) * minute)
     })
-    return {
+    var entry = {
         id: previous ? previous.id : String(now) + "-" + Math.random().toString(36).slice(2),
         title: draft.title.trim(),
         link: draft.link || "",
         repeat: draft.repeat || "",
         repeatDay: sameDate && previous ? (previous.repeatDay || new Date(draft.due).getDate()) : new Date(draft.due).getDate(),
+        repeatTime: sameDate && previous ? (previous.repeatTime || timeText(draft.due)) : timeText(draft.due),
+        repeatUntil: draft.repeat ? (draft.repeatUntil || "") : "",
+        repeatSent: sameDate && previous && previous.repeat === draft.repeat ?
+                    reminderCursors(previous.repeatSent, reminders) : {},
         tags: draft.tags || (previous ? previous.tags : []) || [],
         due: draft.due,
         color: draft.color || "",
@@ -173,13 +232,36 @@ function prepareEvent(draft, previous, now) {
         reminders: reminders,
         sent: sent
     }
+    if (entry.repeat) {
+        // Suppress stale thresholds on creation/reschedule, including overlapping future occurrences.
+        var boundary = Math.floor(now / minute) * minute - 1
+        entry.reminders.forEach(function(offset) {
+            if (sameDate && previous.repeat === entry.repeat && previous.reminders.indexOf(offset) >= 0 && !reopening)
+                return
+            var latest = latestCrossed(entry, offset, boundary)
+            if (latest !== null) entry.repeatSent[offset] = latest
+        })
+    }
+    return entry
 }
 
 // Mark all crossed thresholds, but send only the most recent reminder per
 // event after waking/restarting. A deadline alert can catch up within five
 // minutes of expiry. Older alerts for expired events are discarded.
-function nextOccurrence(due, repeat, repeatDay) {
+function reminderCursors(raw, reminders) {
+    var next = {}
+    if (raw && typeof raw === "object") reminders.forEach(function(offset) {
+        var value = raw[offset]
+        if (typeof value === "number" && isFinite(new Date(value).getTime())) next[offset] = value
+    })
+    return next
+}
+
+function nextOccurrence(due, repeat, repeatDay, repeatTime) {
     var date = new Date(due)
+    // Move the calendar at noon before applying the intended wall-clock time.
+    var clock = (repeatTime || timeText(due)).split(":")
+    date.setHours(12, 0, 0, 0)
     if (repeat === "daily") date.setDate(date.getDate() + 1)
     else if (repeat === "weekly") date.setDate(date.getDate() + 7)
     else if (repeat === "monthly" || repeat === "yearly") {
@@ -189,42 +271,88 @@ function nextOccurrence(due, repeat, repeatDay) {
         else date.setFullYear(date.getFullYear() + 1)
         var lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
         date.setDate(Math.min(originalDay, lastDay))
-    }
+    } else return NaN
+    date.setHours(Number(clock[0]), Number(clock[1]), 0, 0)
     return date.getTime()
+}
+
+function nextFor(e, due) {
+    var next = nextOccurrence(due, e.repeat, e.repeatDay, e.repeatTime)
+    return isFinite(next) && next > due && (!e.repeatUntil || dateText(next) <= e.repeatUntil) ? next : NaN
+}
+
+function latestCrossed(e, offset, now) {
+    var limit = now + offset * minute
+    if (e.due > limit) return null
+    var due = e.due
+    // Fast-forward long gaps for daily/weekly series while keeping the local clock.
+    if (e.repeat === "daily" || e.repeat === "weekly") {
+        var step = e.repeat === "daily" ? 1 : 7
+        var end = e.repeatUntil ? Math.min(limit, parseDue(e.repeatUntil, "23:59")) : limit
+        var jumps = Math.max(0, Math.floor((end - due) / (step * day * minute)) - 2)
+        if (jumps) {
+            var date = new Date(due), clock = (e.repeatTime || timeText(due)).split(":")
+            date.setHours(12, 0, 0, 0)
+            date.setDate(date.getDate() + jumps * step)
+            date.setHours(Number(clock[0]), Number(clock[1]), 0, 0)
+            if (date.getTime() <= limit) due = date.getTime()
+        }
+    }
+    while (true) {
+        var next = nextFor(e, due)
+        if (!isFinite(next) || next > limit) return due
+        due = next
+    }
+}
+
+function completeOccurrence(e, now) {
+    var next = nextFor(e, e.due)
+    if (!isFinite(next)) return Object.assign({}, e, {completed: true})
+    // Previously delivered advance reminders are retained for the next occurrence.
+    return Object.assign({}, e, {due: next, sent: [], completed: false})
 }
 
 function collectReminders(events, now) {
     var alerts = []
     var changed = false
     var updated = events.map(function(e) {
-        if (e.completed)
-            return e
-        if (e.repeat && now >= e.due + 5 * minute) {
-            var next = e.due
-            while (next <= now) {
-                var following = nextOccurrence(next, e.repeat, e.repeatDay)
-                if (!isFinite(following) || following <= next) break
-                next = following
-            }
-            if (next > now) {
-                e = Object.assign({}, e, {due: next, sent: e.reminders.filter(function(offset) { return next - offset * minute < now })})
+        if (e.completed) return e
+        if (e.repeat) {
+            var cursors = reminderCursors(e.repeatSent, e.reminders)
+            var byDue = {}
+            e.reminders.forEach(function(offset) {
+                var last = cursors[offset] || (e.sent.indexOf(offset) >= 0 ? e.due : -Infinity)
+                var due = latestCrossed(e, offset, now)
+                if (due === null || due <= last) return
+                cursors[offset] = due
                 changed = true
+                if (due > now || (offset === 0 && now - due <= 5 * minute)) {
+                    var existing = byDue[due]
+                    if (!existing || offset < existing.offset)
+                        byDue[due] = {title: e.title, due: due, offset: offset}
+                }
+            })
+            Object.keys(byDue).forEach(function(key) { alerts.push(byDue[key]) })
+            var current = e.due
+            if (current <= now) {
+                var latest = latestCrossed(e, 0, now)
+                var following = nextFor(e, latest)
+                current = isFinite(following) ? following : latest
             }
+            if (current !== e.due) changed = true
+            return Object.assign({}, e, {due: current, repeatSent: cursors,
+                sent: e.reminders.filter(function(offset) { return cursors[offset] >= current ||
+                    (current === e.due && e.sent.indexOf(offset) >= 0) })})
         }
         var crossed = e.reminders.filter(function(offset) {
             return e.sent.indexOf(offset) === -1 && e.due - offset * minute <= now
         })
-        if (!crossed.length)
-            return e
+        if (!crossed.length) return e
         changed = true
-        var latest = Math.min.apply(null, crossed)
-        if (now < e.due || (latest === 0 && now - e.due <= 5 * minute))
-            alerts.push({title: e.title, due: e.due, offset: latest})
-        return {
-            id: e.id, title: e.title, due: e.due, repeat: e.repeat || "", repeatDay: e.repeatDay, link: e.link || "", color: e.color, tags: e.tags || [],
-            completed: e.completed, reminders: e.reminders,
-            sent: normalizeOffsets(e.sent.concat(crossed))
-        }
+        var latestOffset = Math.min.apply(null, crossed)
+        if (now < e.due || (latestOffset === 0 && now - e.due <= 5 * minute))
+            alerts.push({title: e.title, due: e.due, offset: latestOffset})
+        return Object.assign({}, e, {sent: normalizeOffsets(e.sent.concat(crossed))})
     })
     return {events: updated, alerts: alerts, changed: changed}
 }

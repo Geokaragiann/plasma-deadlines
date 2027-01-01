@@ -10,6 +10,7 @@ QQC2.ApplicationWindow {
     readonly property alias deletePrompt: confirmDelete
     property var original: null
     property string selectedColor: ""
+    property string saveError: ""
     readonly property double due: {
         // Preserve the saved instant if the local wall clock repeats at the end of DST.
         if (original && dateField.text === Logic.dateText(original.due) &&
@@ -26,6 +27,9 @@ QQC2.ApplicationWindow {
             return "Choose a future deadline."
         if (linkField.text.trim() && !/^https?:\/\/[^\s]+$/i.test(linkField.text.trim()))
             return "Enter a valid link starting with https:// or http://."
+        if (repeatField.currentIndex > 0 && endField.text.trim() &&
+                (!isFinite(Logic.parseDue(endField.text.trim(), "12:00")) || endField.text.trim() < Logic.dateText(due)))
+            return "Enter a valid repeat end date on or after the deadline."
         try {
             Logic.parseCustom(customField.text)
         } catch (error) {
@@ -34,6 +38,7 @@ QQC2.ApplicationWindow {
         return ""
     }
     readonly property string notice: {
+        if (saveError) return saveError
         if (problem)
             return problem
         if (due <= store.nowMs)
@@ -41,7 +46,8 @@ QQC2.ApplicationWindow {
         var choices = offsets()
         var startOfMinute = Math.floor(store.nowMs / Logic.minute) * Logic.minute
         if (choices.length && due - choices[choices.length - 1] * Logic.minute < startOfMinute)
-            return "Those reminders have already passed. Choose a shorter lead time or select “At the deadline”."
+            return repeatField.currentIndex > 0 ? "Those reminders have already passed for this occurrence. Future reminders remain active." :
+                   "Those reminders have already passed. Choose a shorter lead time or select “At the deadline”."
         return ""
     }
 
@@ -79,10 +85,12 @@ QQC2.ApplicationWindow {
             return
         }
         original = event
+        saveError = ""
         tagField.text = event ? (event.tags || []).join(", ") : store.tagFilter
         titleField.text = event ? event.title : ""
         linkField.text = event ? (event.link || "") : ""
         repeatField.currentIndex = ["", "daily", "weekly", "monthly", "yearly"].indexOf(event ? (event.repeat || "") : "")
+        endField.text = event ? (event.repeatUntil || "") : ""
         var tomorrow = new Date()
         tomorrow.setDate(tomorrow.getDate() + 1)
         dateField.text = event ? Logic.dateText(event.due) : Logic.dateText(tomorrow.getTime())
@@ -120,9 +128,11 @@ QQC2.ApplicationWindow {
         var existingId = original ? original.id : ""
         var complete = action === "complete" || (action !== "reopen" && !!original && original.completed)
         if (!store.saveEvent({id: existingId, title: titleField.text,
-                         tags: Logic.tagsFrom(tagField.text, store.tags), repeat: ["", "daily", "weekly", "monthly", "yearly"][repeatField.currentIndex], link: linkField.text.trim(),
-                         due: due, color: selectedColor, reminders: offsets(), completed: complete}))
+                         tags: Logic.tagsFrom(tagField.text, store.tags), repeat: ["", "daily", "weekly", "monthly", "yearly"][repeatField.currentIndex], link: linkField.text.trim(), repeatUntil: endField.text.trim(),
+                         due: due, color: selectedColor, reminders: offsets(), completed: complete}, original, action)) {
+            saveError = store.editError || "The event could not be saved."
             return
+        }
         close()
     }
 
@@ -161,6 +171,23 @@ QQC2.ApplicationWindow {
                 QQC2.Label { text: "Repeat"; font.weight: Font.DemiBold }
                 QQC2.ComboBox { id: repeatField; Layout.fillWidth: true; model: ["Does not repeat", "Daily", "Weekly", "Monthly", "Yearly"] }
 
+                QQC2.Label { text: "Repeat until (optional)"; visible: repeatField.currentIndex > 0 }
+                QQC2.TextField {
+                    id: endField
+                    objectName: "repeatEndField"
+                    visible: repeatField.currentIndex > 0
+                    Layout.fillWidth: true
+                    placeholderText: "YYYY-MM-DD"
+                    maximumLength: 10
+                }
+                QQC2.Button {
+                    objectName: "completeOccurrenceButton"
+                    visible: !!editor.original && !editor.original.completed && repeatField.currentIndex > 0 && editor.original.due > editor.store.nowMs
+                    enabled: !editor.problem
+                    text: "Complete this occurrence"
+                    onClicked: editor.save("occurrence")
+                }
+
                 QQC2.Label { text: "Tags"; font.weight: Font.DemiBold }
                 QQC2.TextField {
                     id: tagField
@@ -189,22 +216,6 @@ QQC2.ApplicationWindow {
                                 else next.splice(i, 1)
                                 tagField.text = next.join(", ")
                             }
-                        }
-                    }
-                }
-                QQC2.Label { text: "Tag colours"; font.weight: Font.DemiBold }
-                RowLayout {
-                    Layout.fillWidth: true
-                    QQC2.ComboBox { id: colorTag; Layout.fillWidth: true; model: Logic.tagsFrom(tagField.text, editor.store.tags) }
-                    Repeater {
-                        model: ["#e4e6ea", "#ff8e8e", "#edc584", "#9bd5ae", "#9dc5ff", "#cfb0fc"]
-                        delegate: QQC2.ToolButton {
-                            required property string modelData
-                            implicitWidth: 25; implicitHeight: 25
-                            enabled: colorTag.currentIndex >= 0
-                            Accessible.name: "Set tag colour " + modelData
-                            onClicked: editor.store.setTagColor(colorTag.currentText, modelData)
-                            background: Rectangle { color: modelData; border.width: colorTag.currentIndex >= 0 && editor.store.colorForTag(colorTag.currentText) === modelData ? 3 : 1; border.color: "#555555" }
                         }
                     }
                 }
@@ -298,7 +309,7 @@ QQC2.ApplicationWindow {
             }
             QQC2.Button {
                 objectName: "completeButton"
-                text: "Complete"
+                text: repeatField.currentIndex > 0 ? "Stop series" : "Complete"
                 visible: !!editor.original && !editor.original.completed && editor.original.due > editor.store.nowMs
                 enabled: !editor.problem
                 onClicked: editor.save("complete")
@@ -334,8 +345,9 @@ QQC2.ApplicationWindow {
         onAccepted: {
             if (!editor.original || targetId !== editor.original.id)
                 return
-            editor.store.removeEvent(targetId)
-            editor.close()
+            if (editor.store.removeEvent(targetId, editor.original))
+                editor.close()
+            else editor.saveError = editor.store.editError || "The event could not be deleted."
         }
     }
 }
