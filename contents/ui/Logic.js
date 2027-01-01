@@ -84,8 +84,30 @@ function active(event, now) {
     return !event.completed && event.due > now
 }
 
-function visibleEvents(events, now, showPast) {
+function tagsFrom(text, known) {
+    var names = [], keys = []
+    var choices = (known || []).map(function(t) { return t.toLowerCase() })
+    text.split(",").forEach(function(part) {
+        var name = part.replace(/[<>]/g, "").trim().replace(/\s+/g, " ")
+        var key = name.toLowerCase()
+        if (!key || keys.indexOf(key) >= 0)
+            return
+        keys.push(key)
+        var i = choices.indexOf(key)
+        names.push(i < 0 ? name : known[i])
+    })
+    return names
+}
+
+function tagList(events) {
+    return tagsFrom(events.map(function(e) { return (e.tags || []).join(",") }).join(","))
+        .sort(function(a,b) { return a.localeCompare(b) })
+}
+
+function visibleEvents(events, now, showPast, tag) {
     return events.filter(function(e) {
+        if (tag && !(e.tags || []).some(function(t) { return t.toLowerCase() === tag.toLowerCase() }))
+            return false
         return showPast ? !active(e, now) : active(e, now)
     }).sort(function(a,b) {
         return showPast ? b.due - a.due : a.due - b.due
@@ -109,6 +131,7 @@ function decode(serialized) {
         ids.push(e.id)
         return {
             id: e.id, title: e.title, due: e.due,
+            tags: Array.isArray(e.tags) ? tagsFrom(e.tags.join(",")) : [],
             color: typeof e.color === "string" && /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : "",
             completed: !!e.completed,
             reminders: normalizeOffsets(e.reminders),
@@ -135,6 +158,7 @@ function prepareEvent(draft, previous, now) {
     return {
         id: previous ? previous.id : String(now) + "-" + Math.random().toString(36).slice(2),
         title: draft.title.trim(),
+        tags: draft.tags || (previous ? previous.tags : []) || [],
         due: draft.due,
         color: draft.color || "",
         completed: completed,
@@ -162,7 +186,7 @@ function collectReminders(events, now) {
         if (now < e.due || (latest === 0 && now - e.due <= 5 * minute))
             alerts.push({title: e.title, due: e.due, offset: latest})
         return {
-            id: e.id, title: e.title, due: e.due, color: e.color,
+            id: e.id, title: e.title, due: e.due, color: e.color, tags: e.tags || [],
             completed: e.completed, reminders: e.reminders,
             sent: normalizeOffsets(e.sent.concat(crossed))
         }

@@ -77,6 +77,7 @@ QQC2.ApplicationWindow {
             return
         }
         original = event
+        tagField.text = event ? (event.tags || []).join(", ") : store.tagFilter
         titleField.text = event ? event.title : ""
         var tomorrow = new Date()
         tomorrow.setDate(tomorrow.getDate() + 1)
@@ -115,6 +116,7 @@ QQC2.ApplicationWindow {
         var existingId = original ? original.id : ""
         var complete = action === "complete" || (action !== "reopen" && !!original && original.completed)
         if (!store.saveEvent({id: existingId, title: titleField.text,
+                         tags: Logic.tagsFrom(tagField.text, store.tags),
                          due: due, color: selectedColor, reminders: offsets(), completed: complete}))
             return
         close()
@@ -149,6 +151,37 @@ QQC2.ApplicationWindow {
                     Accessible.name: "Event name"
                 }
 
+                QQC2.Label { text: "Tags"; font.weight: Font.DemiBold }
+                QQC2.TextField {
+                    id: tagField
+                    objectName: "tagField"
+                    Layout.fillWidth: true
+                    placeholderText: "Separate with commas, e.g. University, Applications"
+                    Accessible.name: "Tags separated by commas"
+                    selectByMouse: true
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    visible: editor.store.tags.length > 0
+                    spacing: 5
+                    Repeater {
+                        model: editor.store.tags
+                        delegate: QQC2.Button {
+                            required property string modelData
+                            property var selected: Logic.tagsFrom(tagField.text, editor.store.tags)
+                            highlighted: selected.indexOf(modelData) >= 0
+                            width: Math.min(implicitWidth, parent.width)
+                            text: modelData
+                            onClicked: {
+                                var next = selected.slice()
+                                var i = next.indexOf(modelData)
+                                if (i < 0) next.push(modelData)
+                                else next.splice(i, 1)
+                                tagField.text = next.join(", ")
+                            }
+                        }
+                    }
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     ColumnLayout {

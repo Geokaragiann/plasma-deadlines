@@ -2,6 +2,10 @@
 
 A KDE Plasma 6 widget for tracking countdowns and reminders for exams, projects, and other events.
 
+## Tags
+
+Enter tags separated by commas in the event editor. Click an existing tag to toggle it. Use the dropdown above the list to filter deadlines. Tags disappear when no events use them. Filters never mute reminders.
+
 ## Features
 
 - Countdowns for upcoming deadlines, sorted by due date

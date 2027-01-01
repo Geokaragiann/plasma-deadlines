@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Controls.Fusion as Fusion
 import QtQuick.Layouts
 import QtQuick.Window
 import "Logic.js" as Logic
@@ -58,12 +59,40 @@ Rectangle {
             spacing: 3
             Text {
                 Layout.fillWidth: true
-                visible: !dashboard.sizing
+                visible: !dashboard.sizing && !dashboard.store.tags.length
                 text: dashboard.store.showPast ? "Past events" : "Deadlines"
                 color: "#f0f1f3"
                 font.pixelSize: dashboard.textSize + 2
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
+            }
+            Fusion.ComboBox {
+                id: filter
+                objectName: "tagFilter"
+                visible: !dashboard.sizing && dashboard.store.tags.length > 0
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                implicitWidth: 100
+                Accessible.name: "Filter by tag"
+                model: [dashboard.store.showPast ? "All past events" : "All deadlines"].concat(dashboard.store.tags)
+                currentIndex: dashboard.store.tags.indexOf(dashboard.store.tagFilter) + 1
+                onActivated: index => { dashboard.store.tagFilter = index ? dashboard.store.tags[index-1] : "" }
+                background: Rectangle { color: filter.hovered ? "#30343a" : "#22262b" }
+                indicator: Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 5
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "▾"
+                    color: "#e4e6ea"
+                }
+                contentItem: Text {
+                    text: filter.displayText
+                    textFormat: Text.PlainText
+                    color: "#f0f1f3"
+                    font.pixelSize: dashboard.textSize
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                }
             }
             HeaderButton {
                 objectName: "sizeButton"
@@ -181,7 +210,7 @@ Rectangle {
                     required property var modelData
                     width: Math.max(0, ListView.view.width - (scrollBar.visible ? 10 : 0))
                     readonly property bool stacked: width < dashboard.textSize * 16
-                    height: Math.round(22 + 2.5 * dashboard.textSize) + (stacked ? dashboard.textSize + 8 : 0)
+                    height: Math.round(22 + 2.5 * dashboard.textSize) + (modelData.tags.length ? dashboard.textSize + 6 : 0) + (stacked ? dashboard.textSize + 8 : 0)
                     hoverEnabled: true
                     focusPolicy: Qt.StrongFocus
                     leftPadding: 5
@@ -225,6 +254,15 @@ Rectangle {
                                 color: "#a5aab2"
                                 font.pixelSize: 11
                                 text: Qt.formatDateTime(new Date(eventRow.modelData.due), "dd MMM yyyy · HH:mm")
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: eventRow.modelData.tags.length > 0
+                                text: eventRow.modelData.tags.join("  ·  ")
+                                color: "#9dc5ff"
+                                textFormat: Text.PlainText
+                                font.pixelSize: dashboard.textSize - 3
                                 elide: Text.ElideRight
                             }
                         }

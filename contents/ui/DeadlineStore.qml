@@ -7,6 +7,9 @@ Item {
     property var events: []
     property var shownEvents: []
     property double nowMs: Date.now()
+    readonly property var tags: Logic.tagList(events)
+    property string tagFilter: ""
+    onTagFilterChanged: refreshVisible(true)
     property bool showPast: false
     property bool ready: false
     property string loadError: ""
@@ -37,7 +40,11 @@ Item {
     }
 
     function refreshVisible(force) {
-        var list = Logic.visibleEvents(events, nowMs, showPast)
+        if (tagFilter && tags.indexOf(tagFilter) < 0) {
+            tagFilter = ""
+            return
+        }
+        var list = Logic.visibleEvents(events, nowMs, showPast, tagFilter)
         if (force || list.length !== shownEvents.length ||
                 list.some(function(e, i) { return e !== shownEvents[i] }))
             shownEvents = list
@@ -81,6 +88,8 @@ Item {
         saveEvents(old ? events.map(function(e) { return e.id === old.id ? entry : e })
                        : events.concat([entry]))
         // Adding from Past, rescheduling or reopening should reveal the saved event.
+        if (tagFilter && entry.tags.indexOf(tagFilter) < 0)
+            tagFilter = ""
         if (showPast && Logic.active(entry, now))
             showPast = false
         return true
