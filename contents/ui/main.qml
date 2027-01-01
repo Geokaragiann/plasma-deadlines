@@ -23,6 +23,11 @@ PlasmoidItem {
 
     function startStore() {
         disk.sync()
+        try {
+            var colors = JSON.parse(disk.value("tagColorsJson", "{}"))
+            if (colors && typeof colors === "object" && !Array.isArray(colors))
+                eventStore.tagColors = Object.assign({}, eventStore.tagColors, colors)
+        } catch (error) {}
         var saved = disk.value("eventsJson", "")
         var legacy = Plasmoid.configuration.eventsJson
         if (saved === "") {
@@ -39,6 +44,10 @@ PlasmoidItem {
         readShared: function() {
             disk.sync()
             return disk.value("eventsJson", "")
+        }
+        onPersistTagColors: serialized => {
+            disk.setValue("tagColorsJson", serialized)
+            disk.sync()
         }
         onPersist: serialized => {
             disk.setValue("eventsJson", serialized)

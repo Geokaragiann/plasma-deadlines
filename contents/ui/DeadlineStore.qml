@@ -5,10 +5,21 @@ Item {
     id: store
 
     property var events: []
+    property var tagColors: ({University: "#9dc5ff", Internships: "#9bd5ae", Exams: "#ff8e8e", Projects: "#cfb0fc"})
+    signal persistTagColors(string serialized)
+    function setTagColor(tag, color) {
+        var next = Object.assign({}, tagColors)
+        next[tag] = color
+        tagColors = next
+        persistTagColors(JSON.stringify(next))
+    }
+    function colorForTag(tag) { return tagColors[tag] || "#e4e6ea" }
     property var shownEvents: []
     property double nowMs: Date.now()
     readonly property var tags: Logic.tagList(events)
     property string tagFilter: ""
+    property string searchText: ""
+    onSearchTextChanged: refreshVisible(true)
     onTagFilterChanged: refreshVisible(true)
     property bool showPast: false
     property bool ready: false
@@ -44,7 +55,7 @@ Item {
             tagFilter = ""
             return
         }
-        var list = Logic.visibleEvents(events, nowMs, showPast, tagFilter)
+        var list = Logic.visibleEvents(events, nowMs, showPast, tagFilter, searchText)
         if (force || list.length !== shownEvents.length ||
                 list.some(function(e, i) { return e !== shownEvents[i] }))
             shownEvents = list

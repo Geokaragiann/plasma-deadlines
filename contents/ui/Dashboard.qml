@@ -23,8 +23,6 @@ Rectangle {
     Layout.preferredHeight: 310
 
     function timerColor(event) {
-        if (event.color)
-            return event.color
         var left = event.due - dashboard.store.nowMs
         return left <= Logic.day * Logic.minute ? "#ff8e8e" :
                left <= 7 * Logic.day * Logic.minute ? "#edc584" : "#e4e6ea"
@@ -168,6 +166,13 @@ Rectangle {
             }
         }
 
+        Fusion.TextField {
+            Layout.fillWidth: true
+            placeholderText: "Search events"
+            Accessible.name: "Search events"
+            onTextChanged: dashboard.store.searchText = text
+        }
+
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 1
@@ -182,7 +187,7 @@ Rectangle {
                 anchors.centerIn: parent
                 width: Math.max(0, parent.width - 16)
                 visible: dashboard.store.loadError || !dashboard.store.shownEvents.length
-                text: dashboard.store.loadError || (dashboard.store.showPast ? "No past events." : "No upcoming events.\nUse + to add one.")
+                text: dashboard.store.loadError || (dashboard.store.searchText ? "No matching events." : dashboard.store.showPast ? "No past events." : "No upcoming events.\nUse + to add one.")
                 color: "#a5aab2"
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: dashboard.textSize - 1
@@ -210,7 +215,7 @@ Rectangle {
                     required property var modelData
                     width: Math.max(0, ListView.view.width - (scrollBar.visible ? 10 : 0))
                     readonly property bool stacked: width < dashboard.textSize * 16
-                    height: Math.round(22 + 2.5 * dashboard.textSize) + (modelData.tags.length ? dashboard.textSize + 6 : 0) + (stacked ? dashboard.textSize + 8 : 0)
+                    height: Math.round(22 + 2.5 * dashboard.textSize) + (modelData.tags.length ? dashboard.textSize + 6 : 0) + (stacked ? dashboard.textSize + 8 : 0) + (modelData.link ? 30 : 0)
                     hoverEnabled: true
                     focusPolicy: Qt.StrongFocus
                     leftPadding: 5
@@ -256,17 +261,30 @@ Rectangle {
                                 text: Qt.formatDateTime(new Date(eventRow.modelData.due), "dd MMM yyyy · HH:mm")
                                 elide: Text.ElideRight
                             }
-                            Text {
+                            Row {
                                 Layout.fillWidth: true
-                                visible: eventRow.modelData.tags.length > 0
-                                text: eventRow.modelData.tags.join("  ·  ")
-                                color: "#9dc5ff"
-                                textFormat: Text.PlainText
-                                font.pixelSize: dashboard.textSize - 3
-                                elide: Text.ElideRight
+                                spacing: 8
+                                clip: true
+                                Repeater {
+                                    model: eventRow.modelData.tags
+                                    delegate: Text {
+                                        required property string modelData
+                                        text: modelData
+                                        color: dashboard.store.colorForTag(modelData)
+                                        textFormat: Text.PlainText
+                                        font.pixelSize: dashboard.textSize - 3
+                                    }
+                                }
                             }
                         }
 
+                        ColumnLayout {
+                        QQC2.ToolButton {
+                            visible: !!eventRow.modelData.link
+                            text: "Open link ↗"
+                            Accessible.name: "Open event link"
+                            onClicked: { if (/^https?:\/\/[^\s]+$/i.test(eventRow.modelData.link)) Qt.openUrlExternally(eventRow.modelData.link) }
+                        }
                         Text {
                             id: timerLabel
                             objectName: "countdown"
@@ -279,6 +297,7 @@ Rectangle {
                             font.weight: Font.DemiBold
                             horizontalAlignment: Text.AlignRight
                             textFormat: Text.PlainText
+                        }
                         }
                     }
 

@@ -24,6 +24,8 @@ QQC2.ApplicationWindow {
             return "Enter a valid date (YYYY-MM-DD) and time (HH:MM)."
         if (due <= store.nowMs && (!original || original.due > store.nowMs))
             return "Choose a future deadline."
+        if (linkField.text.trim() && !/^https?:\/\/[^\s]+$/i.test(linkField.text.trim()))
+            return "Enter a valid link starting with https:// or http://."
         try {
             Logic.parseCustom(customField.text)
         } catch (error) {
@@ -79,6 +81,8 @@ QQC2.ApplicationWindow {
         original = event
         tagField.text = event ? (event.tags || []).join(", ") : store.tagFilter
         titleField.text = event ? event.title : ""
+        linkField.text = event ? (event.link || "") : ""
+        repeatField.currentIndex = ["", "daily", "weekly", "monthly", "yearly"].indexOf(event ? (event.repeat || "") : "")
         var tomorrow = new Date()
         tomorrow.setDate(tomorrow.getDate() + 1)
         dateField.text = event ? Logic.dateText(event.due) : Logic.dateText(tomorrow.getTime())
@@ -116,7 +120,7 @@ QQC2.ApplicationWindow {
         var existingId = original ? original.id : ""
         var complete = action === "complete" || (action !== "reopen" && !!original && original.completed)
         if (!store.saveEvent({id: existingId, title: titleField.text,
-                         tags: Logic.tagsFrom(tagField.text, store.tags),
+                         tags: Logic.tagsFrom(tagField.text, store.tags), repeat: ["", "daily", "weekly", "monthly", "yearly"][repeatField.currentIndex], link: linkField.text.trim(),
                          due: due, color: selectedColor, reminders: offsets(), completed: complete}))
             return
         close()
@@ -151,6 +155,12 @@ QQC2.ApplicationWindow {
                     Accessible.name: "Event name"
                 }
 
+                QQC2.Label { text: "Link (optional)"; font.weight: Font.DemiBold }
+                QQC2.TextField { id: linkField; Layout.fillWidth: true; placeholderText: "https://example.com"; selectByMouse: true; Accessible.name: "Event link" }
+
+                QQC2.Label { text: "Repeat"; font.weight: Font.DemiBold }
+                QQC2.ComboBox { id: repeatField; Layout.fillWidth: true; model: ["Does not repeat", "Daily", "Weekly", "Monthly", "Yearly"] }
+
                 QQC2.Label { text: "Tags"; font.weight: Font.DemiBold }
                 QQC2.TextField {
                     id: tagField
@@ -179,6 +189,22 @@ QQC2.ApplicationWindow {
                                 else next.splice(i, 1)
                                 tagField.text = next.join(", ")
                             }
+                        }
+                    }
+                }
+                QQC2.Label { text: "Tag colours"; font.weight: Font.DemiBold }
+                RowLayout {
+                    Layout.fillWidth: true
+                    QQC2.ComboBox { id: colorTag; Layout.fillWidth: true; model: Logic.tagsFrom(tagField.text, editor.store.tags) }
+                    Repeater {
+                        model: ["#e4e6ea", "#ff8e8e", "#edc584", "#9bd5ae", "#9dc5ff", "#cfb0fc"]
+                        delegate: QQC2.ToolButton {
+                            required property string modelData
+                            implicitWidth: 25; implicitHeight: 25
+                            enabled: colorTag.currentIndex >= 0
+                            Accessible.name: "Set tag colour " + modelData
+                            onClicked: editor.store.setTagColor(colorTag.currentText, modelData)
+                            background: Rectangle { color: modelData; border.width: colorTag.currentIndex >= 0 && editor.store.colorForTag(colorTag.currentText) === modelData ? 3 : 1; border.color: "#555555" }
                         }
                     }
                 }
@@ -217,57 +243,6 @@ QQC2.ApplicationWindow {
                     color: "#a5aab2"
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
-                }
-
-                Rectangle { Layout.fillWidth: true; height: 1; color: "#383c42" }
-                QQC2.Label { text: "Countdown colour"; font.weight: Font.DemiBold }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    Repeater {
-                        model: [
-                            {value: "", label: "Auto"},
-                            {value: "#e4e6ea", label: "White"},
-                            {value: "#ff8e8e", label: "Red"},
-                            {value: "#edc584", label: "Amber"},
-                            {value: "#9bd5ae", label: "Green"},
-                            {value: "#9dc5ff", label: "Blue"},
-                            {value: "#cfb0fc", label: "Purple"}
-                        ]
-                        delegate: QQC2.ToolButton {
-                            id: swatch
-                            required property var modelData
-                            implicitWidth: modelData.value ? 28 : 47
-                            implicitHeight: 28
-                            hoverEnabled: true
-                            Accessible.name: modelData.label
-                            QQC2.ToolTip.visible: hovered
-                            QQC2.ToolTip.text: modelData.label
-                            onClicked: editor.selectedColor = modelData.value
-                            background: Rectangle {
-                                color: swatch.hovered ? "#3d4249" : "#26292e"
-                                border.width: 2
-                                border.color: editor.selectedColor === swatch.modelData.value ? "#f0f1f3" : "#3a3e45"
-                            }
-                            contentItem: Item {
-                                Rectangle {
-                                    visible: !!swatch.modelData.value
-                                    anchors.centerIn: parent
-                                    width: 12
-                                    height: 12
-                                    color: swatch.modelData.value || "transparent"
-                                }
-                                Text {
-                                    visible: !swatch.modelData.value
-                                    anchors.centerIn: parent
-                                    text: "Auto"
-                                    font.pixelSize: 11
-                                    color: "#e4e6ea"
-                                }
-                            }
-                        }
-                    }
-                    Item { Layout.fillWidth: true }
                 }
 
                 Rectangle { Layout.fillWidth: true; height: 1; color: "#383c42" }

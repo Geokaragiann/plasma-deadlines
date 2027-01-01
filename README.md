@@ -68,3 +68,9 @@ contents/
 ## License
 
 MIT
+
+### Search, links, colours and repeating events
+
+Search event titles and tags using the search field. Add an optional http or https link in the event editor and use Open link to open it. Tags have shared colours. Select a tag in the editor and select a colour to change it for every event with that tag. University, Internships, Exams and Projects are available by default. Singular Internship and Exam tags are displayed as Internships and Exams.
+
+Events can repeat daily, weekly, monthly or yearly. After the deadline and a five-minute grace period, a repeating event advances to its next future occurrence. Reminders already past when advancing are skipped. Monthly dates that do not exist use the final day of the month, then return to the original day when possible. Completing a repeating event stops its repetition until it is reopened.

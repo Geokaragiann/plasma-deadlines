@@ -89,6 +89,8 @@ function tagsFrom(text, known) {
     var choices = (known || []).map(function(t) { return t.toLowerCase() })
     text.split(",").forEach(function(part) {
         var name = part.replace(/[<>]/g, "").trim().replace(/\s+/g, " ")
+        if (/^internship$/i.test(name)) name = "Internships"
+        if (/^exam$/i.test(name)) name = "Exams"
         var key = name.toLowerCase()
         if (!key || keys.indexOf(key) >= 0)
             return
@@ -100,12 +102,15 @@ function tagsFrom(text, known) {
 }
 
 function tagList(events) {
-    return tagsFrom(events.map(function(e) { return (e.tags || []).join(",") }).join(","))
+    return tagsFrom("University,Internships,Exams,Projects," + events.map(function(e) { return (e.tags || []).join(",") }).join(","))
         .sort(function(a,b) { return a.localeCompare(b) })
 }
 
-function visibleEvents(events, now, showPast, tag) {
+function visibleEvents(events, now, showPast, tag, query) {
+    query = (query || "").trim().toLowerCase()
     return events.filter(function(e) {
+        if (query && (e.title + " " + (e.tags || []).join(" ")).toLowerCase().indexOf(query) < 0)
+            return false
         if (tag && !(e.tags || []).some(function(t) { return t.toLowerCase() === tag.toLowerCase() }))
             return false
         return showPast ? !active(e, now) : active(e, now)
@@ -130,7 +135,7 @@ function decode(serialized) {
             throw new Error("Invalid event data.")
         ids.push(e.id)
         return {
-            id: e.id, title: e.title, due: e.due,
+            id: e.id, title: e.title, due: e.due, repeat: ["daily", "weekly", "monthly", "yearly"].indexOf(e.repeat) >= 0 ? e.repeat : "", repeatDay: e.repeatDay || new Date(e.due).getDate(), link: typeof e.link === "string" ? e.link : "",
             tags: Array.isArray(e.tags) ? tagsFrom(e.tags.join(",")) : [],
             color: typeof e.color === "string" && /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : "",
             completed: !!e.completed,
@@ -158,6 +163,9 @@ function prepareEvent(draft, previous, now) {
     return {
         id: previous ? previous.id : String(now) + "-" + Math.random().toString(36).slice(2),
         title: draft.title.trim(),
+        link: draft.link || "",
+        repeat: draft.repeat || "",
+        repeatDay: sameDate && previous ? (previous.repeatDay || new Date(draft.due).getDate()) : new Date(draft.due).getDate(),
         tags: draft.tags || (previous ? previous.tags : []) || [],
         due: draft.due,
         color: draft.color || "",
@@ -170,12 +178,39 @@ function prepareEvent(draft, previous, now) {
 // Mark all crossed thresholds, but send only the most recent reminder per
 // event after waking/restarting. A deadline alert can catch up within five
 // minutes of expiry. Older alerts for expired events are discarded.
+function nextOccurrence(due, repeat, repeatDay) {
+    var date = new Date(due)
+    if (repeat === "daily") date.setDate(date.getDate() + 1)
+    else if (repeat === "weekly") date.setDate(date.getDate() + 7)
+    else if (repeat === "monthly" || repeat === "yearly") {
+        var originalDay = repeatDay || date.getDate()
+        date.setDate(1)
+        if (repeat === "monthly") date.setMonth(date.getMonth() + 1)
+        else date.setFullYear(date.getFullYear() + 1)
+        var lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+        date.setDate(Math.min(originalDay, lastDay))
+    }
+    return date.getTime()
+}
+
 function collectReminders(events, now) {
     var alerts = []
     var changed = false
     var updated = events.map(function(e) {
         if (e.completed)
             return e
+        if (e.repeat && now >= e.due + 5 * minute) {
+            var next = e.due
+            while (next <= now) {
+                var following = nextOccurrence(next, e.repeat, e.repeatDay)
+                if (!isFinite(following) || following <= next) break
+                next = following
+            }
+            if (next > now) {
+                e = Object.assign({}, e, {due: next, sent: e.reminders.filter(function(offset) { return next - offset * minute < now })})
+                changed = true
+            }
+        }
         var crossed = e.reminders.filter(function(offset) {
             return e.sent.indexOf(offset) === -1 && e.due - offset * minute <= now
         })
@@ -186,7 +221,7 @@ function collectReminders(events, now) {
         if (now < e.due || (latest === 0 && now - e.due <= 5 * minute))
             alerts.push({title: e.title, due: e.due, offset: latest})
         return {
-            id: e.id, title: e.title, due: e.due, color: e.color, tags: e.tags || [],
+            id: e.id, title: e.title, due: e.due, repeat: e.repeat || "", repeatDay: e.repeatDay, link: e.link || "", color: e.color, tags: e.tags || [],
             completed: e.completed, reminders: e.reminders,
             sent: normalizeOffsets(e.sent.concat(crossed))
         }
