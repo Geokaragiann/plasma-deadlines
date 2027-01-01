@@ -37,3 +37,14 @@ a.equal(l.tagIndex(l.decodeCatalog(JSON.stringify(catalog),[]),'Custom')>=0,true
 a.equal(l.editFingerprint({...skipped,sent:[0]}),l.editFingerprint(skipped));
 a.notEqual(l.editFingerprint({...skipped,title:'other'}),l.editFingerprint(skipped));
 console.log('PASS: overlapping reminders, sleep catch-up, immediate rollover, deduplication, DST anchor, month end, end date, completion, migration, tag deletion, conflicts');
+
+// Change a clamped monthly occurrence to yearly: the new series anchors on February 28.
+let feb = l.prepareEvent({title:'month',due:+new Date(2027,0,31,12),repeat:'monthly',reminders:[]},null,now);
+feb = l.collectReminders([feb],feb.due).events[0];
+let yearly = l.prepareEvent({...feb,repeat:'yearly'},feb,now);
+a.equal(yearly.repeatDay,28);
+a.equal(l.dateText(l.nextFor(yearly,yearly.due)),'2028-02-28');
+let state = l.decodeState(l.encodeState([yearly],catalog,[{title:'Test',message:'Pending'}]));
+a.equal(state.pending.length,1);a.equal(state.events[0].repeatDay,28);
+a.throws(()=>l.decodeState('broken'));
+console.log('PASS: changed recurrence anchor, atomic state and pending outbox format');

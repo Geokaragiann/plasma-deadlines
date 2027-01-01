@@ -18,12 +18,13 @@ Enter tags separated by commas in the event editor. Click an existing tag to tog
 - Past and upcoming event views
 - Configurable shared tag colours
 - Adjustable text size
-- Local storage in `~/.local/share/org.yorikas.deadlines/events.ini`
+- Transactional local SQLite storage with independent rotating backups (v1.5.1+)
 - No external services, scripts, or network access required
 
 ## KDE requirements
 
 - KDE Plasma 6.0 or newer
+- Qt Quick LocalStorage and the Qt SQLite driver. On Debian/Ubuntu: `sudo apt install qml6-module-qtquick-localstorage libqt6sql6-sqlite`. Other distributions may bundle these with Qt Declarative.
 
 ## KDE installation
 
@@ -66,6 +67,7 @@ contents/
     Dashboard.qml
     DeadlineStore.qml
     PersistentStore.qml
+    SqlStorage.qml
     EventEditor.qml
     TagManager.qml
     Logic.js
@@ -85,4 +87,8 @@ Choose **Complete this occurrence** to advance one occurrence or **Stop series**
 
 ### Backups
 
-**Tags → Export / import** lets you copy all events and tags as JSON and paste a backup to import missing events. Imports keep existing event IDs and tag colours. The same panel can show the previous automatic backup or the backup created before upgrading to 1.5.0. Automatic backups are held in the local settings file. Copy exported JSON to a separate file for an independent backup.
+**Tags → Export / import** lets you copy all events and tags as JSON and paste a backup to import missing events. Imports keep existing event IDs and tag colours. The same panel can show the previous automatic backup or the backup created before upgrading to 1.5.0. Starting with 1.5.1, the previous two distinct pre-edit states are kept in a separate SQLite backup database. An unchanged import does not rotate them. The original `events.ini` (on KDE, `~/.local/share/org.yorikas.deadlines/events.ini`) is read once during migration and is left unchanged; the migration snapshot is also retained separately. The SQLite files live under Qt's application-specific QML OfflineStorage directory (on Windows, in the Deadlines data directory). Do not downgrade and edit the old INI as though it were current.
+
+If event or tag JSON is unreadable, open **Backups → Export / import**, select a saved backup or paste valid JSON, and confirm **Recover**. The damaged payload is preserved before replacement. If the SQLite database file itself is physically damaged or inaccessible, recovery may still require restoring the file manually. Export JSON to another drive for protection against losing the entire data directory.
+
+Event and tag changes commit together; failed writes are reported instead of being presented as saved. Reminders are recorded in a persistent outbox until submitted to KDE or Windows. On restart pending reminders are retried. The OS does not provide a delivery receipt, so a crash after submission but before acknowledgement may cause a duplicate. This deliberately favours a duplicate over a lost alert.

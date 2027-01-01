@@ -181,9 +181,8 @@ Rectangle {
                 onTextEdited: dashboard.store.searchText = text
             }
             HeaderButton {
-                text: "Tags"
+                text: dashboard.store.ready ? "Tags" : "Backups"
                 objectName: "manageTagsButton"
-                enabled: dashboard.store.ready
                 onClicked: manager.openManager()
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: "Manage tags and backups"
@@ -194,6 +193,15 @@ Rectangle {
             Layout.fillWidth: true
             implicitHeight: 1
             color: "#383c42"
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: !!dashboard.store.storageError && dashboard.store.ready
+            text: dashboard.store.storageError
+            color: "#edc584"
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
         }
 
         Item {

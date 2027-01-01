@@ -53,7 +53,7 @@ Controls.ApplicationWindow {
                     if (manager.store.addTag(nameField.text)) {
                         nameField.clear()
                         manager.message = ""
-                    } else manager.message = "Enter a unique tag name without commas."
+                    } else manager.message = manager.store.editError || "Enter a unique tag name without commas."
                 }
             }
         }
@@ -88,6 +88,7 @@ Controls.ApplicationWindow {
                         }
                         Controls.Button {
                             text: "Colour"
+                            enabled: manager.store.ready
                             onClicked: {
                                 colours.tag = tagRow.modelData
                                 colours.open()
@@ -95,6 +96,7 @@ Controls.ApplicationWindow {
                         }
                         Controls.Button {
                             text: "Delete"
+                            enabled: manager.store.ready
                             onClicked: {
                                 confirm.tag = tagRow.modelData
                                 confirm.open()
@@ -117,6 +119,7 @@ Controls.ApplicationWindow {
                 text: "Export / import"
                 onClicked: {
                     transferText.text = manager.store.exportData()
+                    transferStatus.text = ""
                     transfer.open()
                 }
             }
@@ -147,6 +150,7 @@ Controls.ApplicationWindow {
                     }
                     onClicked: {
                         if (manager.store.setTagColor(colours.tag, modelData)) colours.close()
+                        else { manager.message = manager.store.editError; colours.close() }
                     }
                 }
             }
@@ -165,7 +169,9 @@ Controls.ApplicationWindow {
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
         }
-        onAccepted: manager.store.deleteTag(tag)
+        onAccepted: {
+            if (!manager.store.deleteTag(tag)) manager.message = manager.store.editError || "Tag could not be deleted."
+        }
     }
     Controls.Dialog {
         id: transfer
@@ -179,7 +185,7 @@ Controls.ApplicationWindow {
             anchors.fill: parent
             Controls.Label {
                 Layout.fillWidth: true
-                text: "Copy the JSON to save a backup. Paste a backup here to import missing events. Existing IDs and tag colours are kept."
+                text: manager.store.ready ? "Copy the JSON to save a backup. Paste a backup here to import missing events. Existing IDs and tag colours are kept." : "Choose or paste a valid backup, then select Recover. Recovery replaces unreadable data and preserves the original for inspection."
                 wrapMode: Text.WordWrap
             }
             Controls.ScrollView {
@@ -198,38 +204,96 @@ Controls.ApplicationWindow {
                     enabled: !!manager.store.readBackup
                     onClicked: {
                         try {
-                            var backup = manager.store.readBackup(false)
+                            var backup = manager.store.readBackup("previous")
                             if (backup) transferText.text = backup
-                        } catch (error) {}
+                            else transferStatus.text = "No backup available."
+                        } catch (error) { transferStatus.text = error.message }
                     }
                 }
                 Controls.Button {
-                    text: "Before upgrade"
+                    text: "Before 1.5.1"
                     enabled: !!manager.store.readBackup
                     onClicked: {
                         try {
-                            var backup = manager.store.readBackup(true)
+                            var backup = manager.store.readBackup("pre151")
                             if (backup) transferText.text = backup
-                        } catch (error) {}
+                            else transferStatus.text = "No backup available."
+                        } catch (error) { transferStatus.text = error.message }
                     }
                 }
             }
             RowLayout {
-                Controls.Button { text: "Copy all"; onClicked: { transferText.selectAll(); transferText.copy() } }
+                Layout.fillWidth: true
                 Controls.Button {
-                    text: "Import"
+                    text: "Older backup"
                     onClicked: {
                         try {
+                            var backup = manager.store.readBackup("older")
+                            if (backup) transferText.text = backup
+                            else transferStatus.text = "No older backup available."
+                        } catch (error) { transferStatus.text = error.message }
+                    }
+                }
+                Controls.Button {
+                    text: "Before 1.5.0"
+                    onClicked: {
+                        try {
+                            var backup = manager.store.readBackup("pre15")
+                            if (backup) transferText.text = backup
+                            else transferStatus.text = "No earlier backup available."
+                        } catch (error) { transferStatus.text = error.message }
+                    }
+                }
+            }
+            Controls.Label {
+                id: transferStatus
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                visible: text !== ""
+            }
+            RowLayout {
+                Controls.Button { text: "Copy all"; onClicked: { transferText.selectAll(); transferText.copy() } }
+                Controls.Button {
+                    text: manager.store.ready ? "Import" : "Recover"
+                    onClicked: {
+                        try {
+                            if (!manager.store.ready) {
+                                manager.store.parseImport(transferText.text)
+                                recoveryConfirm.open()
+                                return
+                            }
                             var count = manager.store.importData(transferText.text)
                             manager.message = "Imported " + count + " new events."
                             transfer.close()
                         } catch (error) {
-                            manager.message = "Invalid backup. No changes were saved."
-                            transfer.close()
+                            transferStatus.text = "Import failed: " + error.message
                         }
                     }
                 }
             }
         }
     }
+    Controls.Dialog {
+        id: recoveryConfirm
+        title: "Recover deadlines?"
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Controls.Dialog.Yes | Controls.Dialog.No
+        Controls.Label {
+            width: 280
+            text: "Replace unreadable data with this backup? The old data will be preserved."
+            wrapMode: Text.WordWrap
+        }
+        onAccepted: {
+            try {
+                var count = manager.store.importData(transferText.text, true)
+                manager.message = "Recovered " + count + " events."
+                transfer.close()
+            } catch (error) {
+                transferStatus.text = "Recovery failed: " + error.message
+            }
+        }
+    }
+
 }

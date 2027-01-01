@@ -19,13 +19,16 @@ PlasmoidItem {
         storageLocation: Core.StandardPaths.writableLocation(Core.StandardPaths.GenericDataLocation)
                          + "/org.yorikas.deadlines/events.ini"
         legacyEventsJson: Plasmoid.configuration.eventsJson
-        onReminder: (title, message) => {
-            var alert = notificationFactory.createObject(root, {
-                "title": title,
-                "text": message
-            })
-            if (alert)
+        submitReminders: function(batch) {
+            for (var i = 0; i < batch.length; i++) {
+                var alert = notificationFactory.createObject(root, {
+                    "title": batch[i].title,
+                    "text": batch[i].message
+                })
+                if (!alert) return false
                 alert.sendEvent()
+            }
+            return true
         }
     }
 

@@ -54,27 +54,6 @@ public:
         m_geometryTimer.setInterval(350);
         connect(&m_geometryTimer, &QTimer::timeout, this, &DesktopHost::saveGeometry);
 
-        m_notificationTimer.setSingleShot(true);
-        m_notificationTimer.setInterval(150);
-        connect(&m_notificationTimer, &QTimer::timeout, this, [this] {
-            if (m_pendingMessages.empty()) return;
-            QString title = m_pendingMessages.size() == 1
-                ? m_pendingTitles.first()
-                : tr("Deadlines · %1 reminders").arg(m_pendingMessages.size());
-            QString body = m_pendingMessages.size() == 1
-                ? m_pendingMessages.first()
-                : m_pendingTitles.mid(0, 3).join("\n");
-            if (m_pendingTitles.size() > 3)
-                body += tr("\nand %1 more. Open Deadlines for details.").arg(m_pendingTitles.size() - 3);
-            m_pendingTitles.clear();
-            m_pendingMessages.clear();
-            if (m_trayAvailable && QSystemTrayIcon::supportsMessages()) {
-                m_tray.showMessage(title, body, QSystemTrayIcon::Information, 10000);
-            } else {
-                raiseWindow();
-            }
-        });
-
         if (!m_smokeTest) {
             m_menu.addAction("Show Deadlines", this, &DesktopHost::raiseWindow);
             m_menu.addSeparator();
@@ -147,13 +126,27 @@ public:
 #endif
     }
 
-    Q_INVOKABLE void notify(const QString &title, const QString &message) {
-        if (m_smokeTest) return;
-        m_pendingTitles.append(title);
-        m_pendingMessages.append(message);
-        // Group alerts triggered in the same refresh so Windows does not
-        // replace individual notification-area messages with one another.
-        m_notificationTimer.start();
+    Q_INVOKABLE bool notifyBatch(const QVariantList &batch) {
+        if (batch.isEmpty() || m_smokeTest) return true;
+        QStringList titles;
+        for (const auto &item : batch)
+            titles.append(item.toMap().value("title").toString());
+        const QString title = batch.size() == 1
+            ? titles.first() : tr("Deadlines · %1 reminders").arg(batch.size());
+        QString body = batch.size() == 1
+            ? batch.first().toMap().value("message").toString() : titles.mid(0, 3).join("\n");
+        if (titles.size() > 3)
+            body += tr("\nand %1 more. Open Deadlines for details.").arg(titles.size() - 3);
+        if (m_trayAvailable && QSystemTrayIcon::supportsMessages()) {
+            m_tray.showMessage(title, body, QSystemTrayIcon::Information, 10000);
+        } else {
+            // At startup the QML window may not yet be attached. Leave the
+            // outbox pending and retry once the fallback UI can be shown.
+            if (!m_window) return false;
+            raiseWindow();
+        }
+        // Qt exposes submission, not OS delivery or user acknowledgement.
+        return true;
     }
 
     Q_INVOKABLE void openDataFolder() {
@@ -262,9 +255,6 @@ private:
     QSystemTrayIcon m_tray;
     QTimer m_geometryTimer;
     QTimer m_trayTimer;
-    QTimer m_notificationTimer;
-    QStringList m_pendingTitles;
-    QStringList m_pendingMessages;
 };
 
 int main(int argc, char **argv) {
@@ -327,6 +317,7 @@ int main(int argc, char **argv) {
     }
 
     QQmlApplicationEngine engine;
+    engine.setOfflineStoragePath(dataDirectory + "/OfflineStorage");
     engine.setInitialProperties({{"host", QVariant::fromValue(static_cast<QObject *>(&host))}});
     engine.load(QUrl(smoke ? "qrc:/deadlines/DesktopSmoke.qml" : "qrc:/deadlines/DesktopWindow.qml"));
     if (engine.rootObjects().isEmpty())

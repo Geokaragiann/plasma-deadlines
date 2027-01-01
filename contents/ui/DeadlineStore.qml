@@ -6,134 +6,156 @@ Item {
 
     property var events: []
     property var catalog: Logic.ensureTags([], Logic.defaultTags)
-    property var readCatalog: null
+    property var pending: []
+    property var readState: null
+    property var writeState: null
+    property var recoverState: null
     property var readBackup: null
-    property string catalogSnapshot: ""
+    property var submitReminders: null
+    property var stateSnapshot: null
+    property string submittedBatch: ""
     property string editError: ""
-    signal persistCatalog(string serialized)
-    signal backupRequested()
-    function loadCatalog(raw, legacy) {
+    property string storageError: ""
+    property var shownEvents: []
+    property double nowMs: Date.now()
+    readonly property var tags: catalog.map(function(t) { return t.name }).sort(function(a,b) { return a.localeCompare(b) })
+    property string tagFilter: ""
+    property string searchText: ""
+    property bool showPast: false
+    property bool ready: false
+    property string loadError: ""
+
+    onSearchTextChanged: refreshVisible(true)
+    onTagFilterChanged: refreshVisible(true)
+    onShowPastChanged: refreshVisible(true)
+
+    function setState(data, raw) {
+        events = data.events
+        catalog = data.tags
+        pending = data.pending
+        stateSnapshot = raw
+        loadError = ""
+        storageError = ""
+        ready = true
+    }
+
+    function loadState(raw) {
+        stateSnapshot = raw
         try {
-            catalog = Logic.decodeCatalog(raw, events, legacy)
-            catalogSnapshot = raw
-            return true
+            setState(Logic.decodeState(raw), raw)
+            refresh(Date.now(), true)
         } catch (error) {
-            loadError = "Stored tags could not be read. They have been left unchanged."
+            loadError = "Stored deadlines could not be read. They have been left unchanged. Use Tags / backups to recover."
             ready = false
+        }
+    }
+
+    function pullChanges() {
+        if (!readState || !ready) return ready
+        try {
+            var latest = readState()
+            if (latest !== stateSnapshot) loadState(latest)
+            return ready
+        } catch (error) {
+            storageError = "Could not read saved deadlines. Try again."
+            editError = storageError
             return false
         }
     }
-    function saveCatalog(next) {
-        catalog = next
-        catalogSnapshot = JSON.stringify(next)
-        persistCatalog(catalogSnapshot)
+
+    function commit(nextEvents, nextCatalog, nextPending, backup) {
+        if (!ready) return false
+        var raw = Logic.encodeState(nextEvents, nextCatalog, nextPending)
+        if (raw === stateSnapshot) return true
+        try {
+            if (!writeState) throw new Error("Storage unavailable")
+            writeState(raw, stateSnapshot, backup ? Logic.encodeState(events, catalog, pending) : null)
+        } catch (error) {
+            storageError = "Could not save deadlines. Your changes were not confirmed. " + error.message
+            editError = storageError
+            return false
+        }
+        setState({events: nextEvents, tags: nextCatalog, pending: nextPending}, raw)
+        refreshVisible(true)
+        return true
     }
+
     function colorForTag(tag) {
         var i = Logic.tagIndex(catalog, tag)
         return i >= 0 ? catalog[i].color : "#e4e6ea"
     }
+
     function addTag(name) {
-        pullChanges()
-        if (!ready) return false
+        editError = ""
+        if (!pullChanges()) return false
         var names = Logic.tagsFrom(name)
-        if (names.length !== 1 || name.indexOf(",") >= 0) return false
-        if (Logic.tagIndex(catalog, names[0]) >= 0) return false
-        backupRequested()
-        saveCatalog(Logic.ensureTags(catalog, names))
-        return true
+        if (names.length !== 1 || name.indexOf(",") >= 0 || Logic.tagIndex(catalog, names[0]) >= 0)
+            return false
+        return commit(events, Logic.ensureTags(catalog, names), pending, true)
     }
+
     function setTagColor(tag, color) {
-        pullChanges()
-        if (!ready || !/^#[0-9a-f]{6}$/i.test(color)) return false
+        editError = ""
+        if (!pullChanges() || !/^#[0-9a-f]{6}$/i.test(color)) return false
         var i = Logic.tagIndex(catalog, tag)
         if (i < 0) return false
         var next = catalog.slice()
+        if (next[i].color === color) return true
         next[i] = {name: next[i].name, color: color}
-        backupRequested()
-        saveCatalog(next)
-        return true
+        return commit(events, next, pending, true)
     }
+
     function deleteTag(tag) {
-        pullChanges()
-        if (!ready) return false
-        backupRequested()
+        editError = ""
+        if (!pullChanges()) return false
         var key = tag.toLowerCase()
-        // Remove assignments first so a removed tag is never recreated on reload.
-        saveEvents(events.map(function(e) {
+        if (Logic.tagIndex(catalog, tag) < 0) return false
+        var next = events.map(function(e) {
             return Object.assign({}, e, {tags: e.tags.filter(function(t) { return t.toLowerCase() !== key })})
-        }))
-        saveCatalog(catalog.filter(function(t) { return t.name.toLowerCase() !== key }))
-        refreshVisible(true)
-        return true
+        })
+        return commit(next, catalog.filter(function(t) { return t.name.toLowerCase() !== key }), pending, true)
     }
+
     function exportData() {
-        pullChanges()
-        if (!ready) return ""
+        if (!pullChanges()) return ""
         return JSON.stringify({events: events, tags: catalog}, null, 2)
     }
-    function importData(raw) {
-        pullChanges()
-        if (!ready) throw new Error("Stored data is unavailable.")
+
+    function parseImport(raw) {
         var data = JSON.parse(raw)
         var incoming = Logic.decode(JSON.stringify(Array.isArray(data) ? data : data.events))
         var importedTags = Array.isArray(data.tags) ? Logic.decodeCatalog(JSON.stringify(data.tags), incoming) :
                             Logic.ensureTags([], Logic.tagList(incoming))
+        return {events: incoming, tags: importedTags}
+    }
+
+    function importData(raw, confirmedRecovery) {
+        var imported = parseImport(raw)
+        if (!ready) {
+            if (!confirmedRecovery || !recoverState) throw new Error("Confirm recovery first.")
+            var restored = Logic.encodeState(imported.events, imported.tags, [])
+            recoverState(restored)
+            loadState(restored)
+            return imported.events.length
+        }
+        if (!pullChanges()) throw new Error("Stored data is unavailable.")
         var next = events.slice()
         var added = 0
-        incoming.forEach(function(e) {
+        imported.events.forEach(function(e) {
             if (!next.some(function(existing) { return existing.id === e.id })) {
                 next.push(e)
                 added++
             }
         })
         var tagsNext = catalog.slice()
-        importedTags.forEach(function(t) {
+        imported.tags.forEach(function(t) {
             if (Logic.tagIndex(tagsNext, t.name) < 0) tagsNext.push(t)
         })
-        backupRequested()
-        saveCatalog(tagsNext)
-        saveEvents(next)
+        // A no-op import must not replace the previous recovery point.
+        if (!added && tagsNext.length === catalog.length) return 0
+        if (!commit(next, tagsNext, pending, true)) throw new Error(editError)
+        refresh(Date.now(), true)
         return added
-    }
-    property var shownEvents: []
-    property double nowMs: Date.now()
-    readonly property var tags: catalog.map(function(t) { return t.name }).sort(function(a,b) { return a.localeCompare(b) })
-    property string tagFilter: ""
-    property string searchText: ""
-    onSearchTextChanged: refreshVisible(true)
-    onTagFilterChanged: refreshVisible(true)
-    property bool showPast: false
-    property bool ready: false
-    property string loadError: ""
-    property var readShared: null
-    property string snapshot: ""
-    signal persist(string serialized)
-    signal reminder(string title, string message)
-
-    function load(serialized) {
-        try {
-            events = Logic.decode(serialized)
-            catalog = Logic.ensureTags(catalog, Logic.tagList(events))
-            snapshot = serialized
-            loadError = ""
-            ready = true
-            refresh(Date.now(), true)
-        } catch (error) {
-            loadError = "Stored events could not be read. They have been left unchanged."
-            ready = false
-        }
-    }
-
-    function pullChanges() {
-        if (!readShared || !ready)
-            return
-        var latest = readShared()
-        if (latest !== snapshot)
-            load(latest === "" ? null : latest)
-        if (readCatalog && ready) {
-            var raw = readCatalog()
-            if (raw !== catalogSnapshot && loadCatalog(raw)) refreshVisible(true)
-        }
     }
 
     function refreshVisible(force) {
@@ -147,37 +169,43 @@ Item {
             shownEvents = list
     }
 
-    function refresh(at, force) {
-        if (!ready)
-            return
-        nowMs = at
-        var result = Logic.collectReminders(events, at)
-        if (result.changed) {
-            events = result.events
-            // Save before emitting to prevent duplicate alerts after a reload.
-            persist(JSON.stringify(events))
+    function dispatchPending() {
+        if (!ready || !pending.length || !submitReminders) return
+        var batch = JSON.stringify(pending)
+        // If acknowledgement cannot be persisted, do not repeatedly submit
+        // the same alerts in this session. A restart may retry them.
+        if (submittedBatch !== batch) {
+            try {
+                if (!submitReminders(pending)) return
+                submittedBatch = batch
+            } catch (error) {
+                console.warn("Reminder submission failed:", error.message)
+                return
+            }
         }
-        refreshVisible(force || result.changed)
-        for (var i = 0; i < result.alerts.length; i++) {
-            var alert = result.alerts[i]
-            var body = at >= alert.due ? "Due now." : Logic.countdown(alert.due, at) + " remaining."
-            reminder("Deadline · " + alert.title, body)
-        }
+        if (commit(events, catalog, [], false)) submittedBatch = ""
     }
 
-    function saveEvents(next) {
-        if (!ready)
-            return
-        events = next
-        persist(JSON.stringify(events))
-        refresh(Date.now(), true)
+    function refresh(at, force) {
+        if (!ready) return
+        nowMs = at
+        dispatchPending()
+        var result = Logic.collectReminders(events, at)
+        if (result.changed) {
+            var queue = pending.concat(result.alerts.map(function(alert) {
+                return {title: "Deadline · " + alert.title,
+                    message: at >= alert.due ? "Due now." : Logic.countdown(alert.due, at) + " remaining."}
+            }))
+            // Persist the reminder outbox with the advanced cursors, before
+            // submitting anything. Never lose pending alerts on a crash.
+            if (commit(result.events, catalog, queue, false)) dispatchPending()
+        }
+        refreshVisible(force || result.changed)
     }
 
     function saveEvent(draft, original, action) {
         editError = ""
-        pullChanges()
-        if (!ready)
-            return false
+        if (!pullChanges()) return false
         var old = events.find(function(e) { return e.id === draft.id })
         if (draft.id && (!old || (original && Logic.editFingerprint(original) !== Logic.editFingerprint(old)))) {
             editError = "This event changed elsewhere. Close and reopen it before editing again."
@@ -188,13 +216,10 @@ Item {
         if (action === "occurrence") entry = Logic.completeOccurrence(entry, now)
         var nextCatalog = Logic.ensureTags(catalog, entry.tags)
         entry.tags = Logic.tagsFrom(entry.tags.join(","), nextCatalog.map(function(t) { return t.name }))
-        backupRequested()
-        if (nextCatalog.length !== catalog.length) saveCatalog(nextCatalog)
-        saveEvents(old ? events.map(function(e) { return e.id === old.id ? entry : e })
-                       : events.concat([entry]))
-        // Adding from Past, rescheduling or reopening should reveal the saved event.
-        if (tagFilter && entry.tags.indexOf(tagFilter) < 0)
-            tagFilter = ""
+        var next = old ? events.map(function(e) { return e.id === old.id ? entry : e }) : events.concat([entry])
+        if (!commit(next, nextCatalog, pending, true)) return false
+        refresh(now, true)
+        if (tagFilter && entry.tags.indexOf(tagFilter) < 0) tagFilter = ""
         searchText = ""
         var savedEntry = events.find(function(e) { return e.id === entry.id })
         if (savedEntry && Logic.active(savedEntry, now)) showPast = false
@@ -203,29 +228,26 @@ Item {
     }
 
     function removeEvent(id, original) {
-        pullChanges()
-        if (!ready) return false
+        editError = ""
+        if (!pullChanges()) return false
         var old = events.find(function(e) { return e.id === id })
         if (!old || (original && Logic.editFingerprint(original) !== Logic.editFingerprint(old))) {
             editError = "This event changed elsewhere. Close and reopen it before deleting."
             return false
         }
-        backupRequested()
-        saveEvents(events.filter(function(e) { return e.id !== id }))
-        return true
+        return commit(events.filter(function(e) { return e.id !== id }), catalog, pending, true)
     }
-
-    onShowPastChanged: refreshVisible(true)
 
     Timer {
         interval: 1000
         repeat: true
         running: store.ready
         onTriggered: {
-            store.pullChanges()
+            if (!store.pullChanges()) return
             var now = Date.now()
-            if (Math.floor(now / Logic.minute) !== Math.floor(store.nowMs / Logic.minute))
+            if (Math.floor(now / Logic.minute) !== Math.floor(store.nowMs / Logic.minute) || store.storageError)
                 store.refresh(now, false)
+            else store.dispatchPending()
         }
     }
 }

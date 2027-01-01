@@ -11,7 +11,10 @@ Rectangle {
     property int stage: 0
     property int persists: 0
     property int alerts: 0
-    property string saved: "[]"
+    property string saved: Logic.encodeState([], Logic.ensureTags([], Logic.defaultTags), [])
+    property bool failWrite: false
+    property bool failSubmit: false
+    property var backup: null
     property int phase: 0
 
     function check(condition, message) {
@@ -34,8 +37,18 @@ Rectangle {
 
     DeadlineStore {
         id: eventStore
-        onPersist: (serialized) => { harness.persists++; harness.saved = serialized }
-        onReminder: (title, message) => { harness.alerts++; console.log("reminder:", title, message) }
+        readState: function() { return harness.saved }
+        writeState: function(raw, expected, backupState) {
+            if (harness.failWrite || expected !== harness.saved) throw new Error("Simulated storage failure")
+            if (backupState !== null) harness.backup = backupState
+            harness.persists++
+            harness.saved = raw
+        }
+        submitReminders: function(batch) {
+            if (harness.failSubmit) return false
+            harness.alerts += batch.length
+            return true
+        }
     }
 
     Dashboard {
@@ -59,7 +72,7 @@ Rectangle {
     }
 
     Component.onCompleted: {
-        eventStore.load("[]")
+        eventStore.loadState(saved)
         check(eventStore.ready && eventStore.events.length === 0, "empty store loads")
         check(factory.status === Component.Ready, "native notification QML component compiles")
     }
@@ -120,7 +133,7 @@ Rectangle {
                     named(dashboard,"tagFilter").activated(eventStore.tags.indexOf("Applications") + 1)
                     check(eventStore.shownEvents.length === 1 && eventStore.tagFilter === "Applications", "tag filter")
                     named(dashboard,"tagFilter").activated(0)
-                    eventStore.load(saved)
+                    eventStore.loadState(saved)
                     check(eventStore.events[0].tags.length === 2 && eventStore.shownEvents.length === 3, "tags persist")
                 } else if (phase === 3) {
                     dashboard.grabToImage(function(result) {
@@ -174,7 +187,7 @@ Rectangle {
                     testEditor.deletePrompt.accept()
                     check(eventStore.events.length === 2 && !eventStore.events.some(function(e){return e.id === id2}),
                           "confirmation deletes only the intended event")
-                    eventStore.load(saved)
+                    eventStore.loadState(saved)
                     check(eventStore.events.length === 2, "serialized events reload")
                     eventStore.showPast = true
                     eventStore.saveEvent({id:"",title:"Short test",due:now + Logic.minute,color:"",reminders:[0]})
@@ -185,15 +198,15 @@ Rectangle {
                     check(eventStore.shownEvents.length === 2, "expired event hidden")
                     eventStore.refresh(shortEvent.due,true)
                     check(alerts === 1, "duplicate reminder suppressed")
-                    eventStore.load(saved)
+                    eventStore.loadState(saved)
                     eventStore.refresh(shortEvent.due,true)
                     check(alerts === 1, "reminder deduplication survives reload")
                     var lastSaved = saved
-                    eventStore.load("broken data")
+                    eventStore.loadState("broken data")
                     check(!eventStore.ready && !!eventStore.loadError, "malformed data leaves the editor locked")
                     eventStore.removeEvent(id2)
                     check(saved === lastSaved, "unreadable event data cannot be overwritten")
-                    eventStore.load(lastSaved)
+                    eventStore.loadState(lastSaved)
                     check(eventStore.ready, "a valid reload recovers")
                     check(Logic.countdown(Logic.parseDue("2027-03-29","00:00"),
                                          Logic.parseDue("2027-03-28","00:00")) === "0d 23h 00m", "Athens DST in the actual Qt JavaScript engine")
@@ -203,21 +216,40 @@ Rectangle {
                     eventStore.saveEvent({id:"",title:"New event",due:now + 5*Logic.day*Logic.minute,reminders:[],tags:["CaseTag","Projects"]})
                     check(eventStore.searchText === "" && eventStore.shownEvents.some(function(e){return e.title === "New event"}), "save clears search")
                     check(eventStore.colorForTag("casetag") === eventStore.colorForTag("CaseTag"), "case insensitive colours")
-                    var catalogRaw = ""
-                    eventStore.persistCatalog.connect(function(value) { catalogRaw = value })
+
                     check(eventStore.addTag("Unused test"), "create unused tag")
                     check(eventStore.deleteTag("University"), "delete default tag")
-                    check(eventStore.loadCatalog(catalogRaw) && eventStore.tags.indexOf("University") < 0 && eventStore.tags.indexOf("Unused test") >= 0, "tag registry persists deletion and unused tag")
+                    eventStore.loadState(saved)
+                    check(eventStore.tags.indexOf("University") < 0 && eventStore.tags.indexOf("Unused test") >= 0, "tag registry persists deletion and unused tag")
                     var old = eventStore.events.find(function(e){return e.title === "New event"})
                     var draft = Object.assign({}, old, {title:"First edit"})
                     check(eventStore.saveEvent(draft,old), "first edit saves")
                     check(!eventStore.saveEvent(Object.assign({},old,{title:"Stale edit"}),old), "stale edit rejected")
                     check(!eventStore.removeEvent(old.id,old), "stale deletion rejected")
                     var exported = eventStore.exportData(), count = eventStore.events.length
+                    var originalBackup = backup, originalPersists = persists
                     check(eventStore.importData(exported) === 0 && eventStore.events.length === count, "import preserves existing events")
+                    check(backup === originalBackup && persists === originalPersists, "identical import does not overwrite backup")
+                    failWrite = true
+                    check(!eventStore.saveEvent({id:"",title:"Failed write",due:now + 5*Logic.day*Logic.minute,reminders:[],tags:["Unsaved tag"]}), "failed writes reported")
+                    check(eventStore.events.length === count && eventStore.tags.indexOf("Unsaved tag") < 0, "failed writes do not mutate events or tags")
+                    failWrite = false
+                    var reminderDue = now + 3*Logic.minute
+                    check(eventStore.saveEvent({id:"",title:"Pending reminder",due:reminderDue,reminders:[0],tags:[]}), "create reminder test")
+                    failSubmit = true
+                    eventStore.refresh(reminderDue,true)
+                    check(eventStore.pending.length === 1 && alerts === 1, "failed submission remains pending")
+                    eventStore.loadState(saved)
+                    check(eventStore.pending.length === 1, "pending reminder survives reload")
+                    failSubmit = false
+                    eventStore.dispatchPending()
+                    check(eventStore.pending.length === 0 && alerts === 2, "pending reminder retried and acknowledged")
+                    eventStore.loadState(saved)
+                    check(alerts === 2, "acknowledged reminder not retried")
+
                     var bad = false
                     try { eventStore.importData("broken") } catch(error) { bad = true }
-                    check(bad && eventStore.events.length === count, "invalid import rejected")
+                    check(bad && eventStore.events.length === count + 1, "invalid import rejected")
                     named(dashboard,"manageTagsButton").clicked()
                     check(dashboard.tagManager.visible, "tag manager opens")
                     dashboard.tagManager.close()

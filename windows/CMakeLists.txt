@@ -5,7 +5,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../metadata.json" METADATA)
 string(JSON DEADLINES_VERSION GET "${METADATA}" KPlugin Version)
 project(Deadlines VERSION "${DEADLINES_VERSION}" LANGUAGES CXX)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Widgets Network)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Widgets Network Sql)
 qt_standard_project_setup(REQUIRES 6.8)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,7 +15,7 @@ set(QML_STAGE "${CMAKE_CURRENT_BINARY_DIR}/qml")
 file(MAKE_DIRECTORY "${QML_STAGE}")
 
 # Copy the portable QML only. KDE's main.qml is deliberately excluded.
-set(SHARED_NAMES Dashboard.qml DeadlineStore.qml EventEditor.qml TagManager.qml PersistentStore.qml Logic.js)
+set(SHARED_NAMES Dashboard.qml DeadlineStore.qml EventEditor.qml TagManager.qml PersistentStore.qml SqlStorage.qml Logic.js)
 set(QML_FILES "")
 foreach(name IN LISTS SHARED_NAMES)
     configure_file("${SHARED_UI}/${name}" "${QML_STAGE}/${name}" COPYONLY)
@@ -36,7 +36,7 @@ endif()
 
 target_compile_definitions(Deadlines PRIVATE DEADLINES_VERSION="${PROJECT_VERSION}")
 target_link_libraries(Deadlines PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Network)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Network Qt6::Sql)
 
 # The app loads QML and artwork directly from its embedded resources.
 qt_add_resources(Deadlines "desktop_ui"

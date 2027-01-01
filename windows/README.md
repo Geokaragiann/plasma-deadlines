@@ -33,9 +33,9 @@ checksums accompany each build.
   reminders when opened or resumed.
 - **Tags → Export / import** copies/pastes JSON backups compatible with the
   KDE edition. **Settings → Open data folder** opens the local storage
-  directory (normally `%LOCALAPPDATA%\Yorikas\Deadlines`). Events live in
-  `events.ini`, separate from the install directory. Updates and uninstalling
-  leave saved events alone. The Windows edition uses its own data unless you
+  directory (normally `%LOCALAPPDATA%\Yorikas\Deadlines`). From v1.5.1, events and rotating backups live in separate SQLite databases
+  under `OfflineStorage`. The previous `events.ini` is migrated once and left
+  unchanged. Updates and uninstalling leave saved events alone. The Windows edition uses its own data unless you
   choose to import a backup.
 
 ## Build from Linux via GitHub

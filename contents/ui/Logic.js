@@ -206,6 +206,7 @@ function decode(serialized) {
 function prepareEvent(draft, previous, now) {
     var reminders = normalizeOffsets(draft.reminders)
     var sameDate = previous && previous.due === draft.due
+    var sameSeries = sameDate && previous.repeat === (draft.repeat || "")
     var completed = typeof draft.completed === "boolean" ? draft.completed : !!(previous && previous.completed)
     var reopening = previous && previous.completed && !completed
     var sent = reminders.filter(function(offset) {
@@ -220,8 +221,8 @@ function prepareEvent(draft, previous, now) {
         title: draft.title.trim(),
         link: draft.link || "",
         repeat: draft.repeat || "",
-        repeatDay: sameDate && previous ? (previous.repeatDay || new Date(draft.due).getDate()) : new Date(draft.due).getDate(),
-        repeatTime: sameDate && previous ? (previous.repeatTime || timeText(draft.due)) : timeText(draft.due),
+        repeatDay: sameSeries ? (previous.repeatDay || new Date(draft.due).getDate()) : new Date(draft.due).getDate(),
+        repeatTime: sameSeries ? (previous.repeatTime || timeText(draft.due)) : timeText(draft.due),
         repeatUntil: draft.repeat ? (draft.repeatUntil || "") : "",
         repeatSent: sameDate && previous && previous.repeat === draft.repeat ?
                     reminderCursors(previous.repeatSent, reminders) : {},
@@ -355,4 +356,23 @@ function collectReminders(events, now) {
         return Object.assign({}, e, {sent: normalizeOffsets(e.sent.concat(crossed))})
     })
     return {events: updated, alerts: alerts, changed: changed}
+}
+
+// The event list, tag catalog and durable reminder outbox are one atomic state.
+function encodeState(events, tags, pending) {
+    return JSON.stringify({events: events, tags: tags, pending: pending})
+}
+
+function decodeState(raw) {
+    var data = JSON.parse(raw)
+    if (!data || !Array.isArray(data.events) || !Array.isArray(data.tags) || !Array.isArray(data.pending))
+        throw new Error("Invalid deadline storage.")
+    var events = decode(JSON.stringify(data.events))
+    var tags = decodeCatalog(JSON.stringify(data.tags), events)
+    var pending = data.pending.map(function(alert) {
+        if (!alert || typeof alert.title !== "string" || typeof alert.message !== "string")
+            throw new Error("Invalid pending reminder.")
+        return {title: alert.title, message: alert.message}
+    })
+    return {events: events, tags: tags, pending: pending}
 }

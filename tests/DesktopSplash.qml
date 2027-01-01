@@ -14,7 +14,7 @@ Rectangle {
         property bool startupSupported: false
         property bool startupEnabled: false
         property bool quitting: false
-        function notify(title, message) {}
+        function notifyBatch(batch) { return true }
         function openDataFolder() {}
         function setStartupEnabled(checked) { return false }
         function quit() { quitting = true; testWindow.hide() }

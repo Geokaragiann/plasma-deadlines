@@ -27,6 +27,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  linux-storage-test:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 20
+    steps:
+      - name: Install Plasma and the storage test runtime
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git nodejs tzdata plasma-workspace qml6-module-qtquick-localstorage libqt6sql6-sqlite
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test shared logic and Qt storage on Linux
+        env:
+          TZ: Europe/Athens
+        run: |
+          node tests/logic.test.js
+          node tests/regression.test.js
+          bash tests/run-qml-test.sh
+          bash tests/run-desktop-test.sh
+
   build:
     runs-on: windows-2022
     timeout-minutes: 45
@@ -82,6 +103,14 @@ jobs:
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item build-windows/Deadlines.exe $stage
           & "$env:QT_ROOT\bin\windeployqt.exe" --release --qmldir build-windows/qml --no-translations --compiler-runtime "$stage\Deadlines.exe"
+          # The shared store uses the Qt Quick LocalStorage module and SQLite.
+          # Include the driver explicitly even if deployment discovery misses it.
+          New-Item -ItemType Directory -Force "$stage\sqldrivers" | Out-Null
+          Copy-Item "$env:QT_ROOT\plugins\sqldrivers\qsqlite.dll" "$stage\sqldrivers" -Force
+          Copy-Item "$env:QT_ROOT\bin\Qt6Sql.dll" $stage -Force
+          if (!(Test-Path "$stage\qml\QtQuick\LocalStorage\qmldir")) {
+            throw 'The packaged LocalStorage QML module is missing.'
+          }
           # The offscreen plugin is used for the packaged app's automated smoke test.
           Copy-Item "$env:QT_ROOT\plugins\platforms\qoffscreen.dll" "$stage\platforms" -Force
           foreach ($dll in @('libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll')) {

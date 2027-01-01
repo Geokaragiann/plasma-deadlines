@@ -46,10 +46,12 @@ Controls.ApplicationWindow {
     PersistentStore {
         id: eventStore
         storageLocation: root.host.storageLocation
-        onReminder: (title, message) => {
-            root.lastReminder = (reminderBatch.running && root.lastReminder ? root.lastReminder + "\n\n" : "") + title + "\n" + message
+        submitReminders: function(batch) {
+            if (!root.host.notifyBatch(batch)) return false
+            var body = batch.map(function(alert) { return alert.title + "\n" + alert.message }).join("\n\n")
+            root.lastReminder = (reminderBatch.running && root.lastReminder ? root.lastReminder + "\n\n" : "") + body
             reminderBatch.restart()
-            root.host.notify(title, message)
+            return true
         }
     }
 
