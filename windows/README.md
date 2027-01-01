@@ -1,64 +1,42 @@
 # Deadlines for Windows
 
-A standalone desktop window with the same countdowns, tags, event editor,
-search, reminders, recurring events and backup format as Plasma Deadlines.
-It works on 64-bit Windows 10 (1809 or later) and Windows 11. It is an ordinary
-resizable desktop window, independent of the Windows Widgets board.
+Track deadlines, set recurring reminders and organise events by tag.
 
-## Install
+**Windows 10 (1809+) and Windows 11 · x64 · No admin rights required**
 
-1. Open [GitHub Releases](https://github.com/Geokaragiann/plasma-deadlines/releases/latest).
-2. Download `Deadlines-<version>-Windows-x64-Setup.exe` or the portable ZIP.
-3. Run the setup EXE.
-   The installer is per-user and does not request administrator access.
-   Alternatively, extract the portable ZIP and run `Deadlines.exe` from its folder.
-4. Open Deadlines from the Start menu or the shortcut.
+## Download
 
-The first builds are unsigned. Windows may show its unknown-publisher warning;
-the source and build history can be reviewed in the repository. SHA-256
-checksums accompany each build.
+Open [GitHub Releases](https://github.com/Geokaragiann/plasma-deadlines/releases/latest) and download the installer or portable ZIP.
 
-## Usage
+| Version | How to start |
+| --- | --- |
+| Installer | Run the file ending in `Setup.exe`. |
+| Portable | Extract the portable ZIP and run `Deadlines.exe` from that folder. |
 
-- Click **+** and add events, use the tag dropdown or search, and click an
-  event to edit it. Use **Aa** to resize text.
-- Use **Pin on top** to keep the window above other programs.
-- Enable **Settings → Start with Windows** to start in the notification area
-  when you sign in. Startup is opt-in. Closing the window hides it in the tray;
-  select the tray icon or launch Deadlines again to restore it. Use
-  **Settings → Exit Deadlines** or the tray menu to quit completely.
-- Reminders use the Windows notification area and display the latest reminder
-  in the window. Windows notification preferences and Do Not Disturb apply.
-  Deadlines must be running to send reminders; it catches up on applicable
-  reminders when opened or resumed.
-- **Tags → Export / import** copies/pastes JSON backups compatible with the
-  KDE edition. **Settings → Open data folder** opens the local storage
-  directory (normally `%LOCALAPPDATA%\Yorikas\Deadlines`). From v1.5.1, events and rotating backups live in separate SQLite databases
-  under `OfflineStorage`. The previous `events.ini` is migrated once and left
-  unchanged. Updates and uninstalling leave saved events alone. The Windows edition uses its own data unless you
-  choose to import a backup.
+The builds are unsigned, so Windows may show an unknown publisher warning. SHA-256 checksums are included.
 
-## Build from Linux via GitHub
+## Quick start
 
-Push the source to the repository's `main` branch. Changes to the shared
-interface, Windows code, metadata or tests trigger the **Build Deadlines for
-Windows** workflow. You can also start the workflow manually from the Actions
-tab. The Windows runner will compile the app, bundle Qt, test the packaged
-executable, build a setup EXE and portable ZIP, and test the installer. Both
-files and checksums are uploaded as artifacts of the successful run. Once both
-Windows and Linux tests pass on main, a version that has not already been
-released is published under GitHub Releases alongside the KDE plasmoid. To
-release a new version, increment the version in `metadata.json`, update
-`CHANGELOG.md` and push to main. Existing releases are never overwritten.
+- Click **+** to add a deadline or select an event to edit it.
+- Enable **Settings → Start with Windows** to get reminders after signing in.
+- Use **Tags → Export / import** to transfer events between Windows and KDE.
 
-The build uses Qt 6.8.3, the matching MinGW-w64 13.1.0 compiler, CMake, Ninja,
-and Inno Setup 6. No Windows VM or local Windows installation is needed for
-the GitHub build.
+> **Reminders need Deadlines to be running.** Closing the window keeps it in the system tray. Click the tray icon to reopen it or choose **Settings → Exit Deadlines** to quit.
 
-## Desktop testing before distribution
+<details>
+<summary>Local data and backups</summary>
 
-Check that the program opens and can be reopened from its tray icon on an
-actual Windows 10/11 desktop. Test notifications with Do Not Disturb disabled,
-pinning, the startup option, resizing, and restarting or upgrading while
-retaining events. The automated test checks the UI and storage using a
-temporary data directory and does not enable startup or send tray messages.
+**Settings → Open data folder** opens `%LOCALAPPDATA%\Yorikas\Deadlines`. Events and rotating backups use separate SQLite databases under `OfflineStorage`.
+
+Version 1.5.1 migrates `events.ini` once and keeps the original file. Updates and uninstalling preserve your data.
+
+</details>
+
+<details>
+<summary>Building from source</summary>
+
+Run the [Windows workflow](https://github.com/Geokaragiann/plasma-deadlines/actions/workflows/windows.yml) from GitHub Actions. It builds and tests the app and installer on Windows. New versions are published to GitHub Releases after both Windows and Linux tests pass. Increment the version in `metadata.json` and update `CHANGELOG.md` before pushing a new release.
+
+The workflow uses Qt 6.8.3, MinGW-w64 13.1.0, CMake, Ninja and Inno Setup 6. Test tray notifications and startup on a Windows desktop before release.
+
+</details>
