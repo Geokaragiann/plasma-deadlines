@@ -2,6 +2,10 @@
 
 A desktop app for tracking countdowns and reminders for exams, projects, and other events. The KDE Plasma 6 widget and standalone Windows edition share the same interface, event logic, and local data format.
 
+## Downloads
+
+Get the latest KDE plasmoid, Windows installer, portable ZIP and SHA-256 checksums from [GitHub Releases](https://github.com/Geokaragiann/plasma-deadlines/releases/latest). Releases are published automatically from successful builds on main when the version in `metadata.json` has not already been released. Published downloads are not replaced; increment the version for a new release. See [the changelog](CHANGELOG.md).
+
 ## Windows 10 and 11
 
 See [Windows installation and build instructions](windows/README.md). The [Windows build workflow](https://github.com/Geokaragiann/plasma-deadlines/actions/workflows/windows.yml) creates an installer and portable ZIP on a Windows runner.

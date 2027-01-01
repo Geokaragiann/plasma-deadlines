@@ -7,9 +7,9 @@ resizable desktop window, independent of the Windows Widgets board.
 
 ## Install
 
-1. Open the [Windows build workflow](https://github.com/Geokaragiann/plasma-deadlines/actions/workflows/windows.yml).
-2. Select a successful build, and download the **Deadlines-Windows-x64** artifact.
-3. Extract the artifact and run `Deadlines-<version>-Windows-x64-Setup.exe`.
+1. Open [GitHub Releases](https://github.com/Geokaragiann/plasma-deadlines/releases/latest).
+2. Download `Deadlines-<version>-Windows-x64-Setup.exe` or the portable ZIP.
+3. Run the setup EXE.
    The installer is per-user and does not request administrator access.
    Alternatively, extract the portable ZIP and run `Deadlines.exe` from its folder.
 4. Open Deadlines from the Start menu or the shortcut.
@@ -45,7 +45,11 @@ interface, Windows code, metadata or tests trigger the **Build Deadlines for
 Windows** workflow. You can also start the workflow manually from the Actions
 tab. The Windows runner will compile the app, bundle Qt, test the packaged
 executable, build a setup EXE and portable ZIP, and test the installer. Both
-files and checksums are uploaded as artifacts of the successful run.
+files and checksums are uploaded as artifacts of the successful run. Once both
+Windows and Linux tests pass on main, a version that has not already been
+released is published under GitHub Releases alongside the KDE plasmoid. To
+release a new version, increment the version in `metadata.json`, update
+`CHANGELOG.md` and push to main. Existing releases are never overwritten.
 
 The build uses Qt 6.8.3, the matching MinGW-w64 13.1.0 compiler, CMake, Ninja,
 and Inno Setup 6. No Windows VM or local Windows installation is needed for

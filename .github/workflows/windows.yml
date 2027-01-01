@@ -6,17 +6,21 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
-      - 'contents/ui/**'
+      - 'contents/**'
       - 'metadata.json'
       - 'tests/**'
+      - 'scripts/publish-release.sh'
+      - 'CHANGELOG.md'
       - '.github/workflows/windows.yml'
   pull_request:
     branches: [main]
     paths:
       - 'windows/**'
-      - 'contents/ui/**'
+      - 'contents/**'
       - 'metadata.json'
       - 'tests/**'
+      - 'scripts/publish-release.sh'
+      - 'CHANGELOG.md'
       - '.github/workflows/windows.yml'
 
 permissions:
@@ -24,7 +28,7 @@ permissions:
 
 concurrency:
   group: windows-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   linux-storage-test:
@@ -47,6 +51,7 @@ jobs:
           node tests/regression.test.js
           bash tests/run-qml-test.sh
           bash tests/run-desktop-test.sh
+          bash tests/release.test.sh
 
   build:
     runs-on: windows-2022
@@ -188,3 +193,20 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+  publish-release:
+    needs: [linux-storage-test, build]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Publish new version to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh
