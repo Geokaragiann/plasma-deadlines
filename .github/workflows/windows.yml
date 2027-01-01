@@ -35,7 +35,7 @@ jobs:
       - name: Install Plasma and the storage test runtime
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git nodejs tzdata plasma-workspace qml6-module-qtquick-localstorage libqt6sql6-sqlite
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git nodejs tzdata plasma-workspace qml6-module-qtquick-localstorage libqt6sql6-sqlite
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
