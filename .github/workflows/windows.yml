@@ -68,7 +68,10 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          cmake -S windows -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT" "-DCMAKE_CXX_COMPILER=$env:MINGW_BIN\g++.exe" "-DCMAKE_RC_COMPILER=$env:MINGW_BIN\windres.exe"
+          # CMake writes compiler paths into generated .cmake files. Use forward slashes.
+          $qtPrefix = $env:QT_ROOT.Replace('\', '/')
+          $compilerBin = $env:MINGW_BIN.Replace('\', '/')
+          cmake -S windows -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qtPrefix" "-DCMAKE_CXX_COMPILER:FILEPATH=$compilerBin/g++.exe" "-DCMAKE_RC_COMPILER:FILEPATH=$compilerBin/windres.exe"
           cmake --build build-windows --parallel
 
       - name: Bundle executable and runtime dependencies
